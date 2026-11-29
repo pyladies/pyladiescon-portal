@@ -11,7 +11,12 @@ from django.urls import reverse
 from pytest_django.asserts import assertRedirects
 
 from speakers.constants import SessionStatus
-from speakers.models import ActivityLog, ChecklistItem, InvitationStatus
+from speakers.models import (
+    ActivityLog,
+    ChecklistItem,
+    InvitationStatus,
+    SessionPresenter,
+)
 from speakers.seeds import seed_checklists
 from speakers.services import (
     AcceptanceError,
@@ -161,6 +166,18 @@ class TestMarkPresenterAccepted:
         mark_presenter_accepted(link)
         with pytest.raises(AcceptanceError, match="already confirmed"):
             mark_presenter_accepted(link)
+
+    def test_refuses_a_stale_copy_of_a_confirmed_row(self, link):
+        stale = SessionPresenter.objects.get(pk=link.pk)
+        mark_presenter_accepted(link)
+        with pytest.raises(AcceptanceError, match="already confirmed"):
+            mark_presenter_accepted(stale)
+        assert (
+            ActivityLog.for_target(link.session)
+            .filter(action="session.presenter_confirmed")
+            .count()
+            == 1
+        )
 
     def test_refuses_a_cancelled_session(self, link):
         link.session.status = SessionStatus.CANCELLED
@@ -313,6 +330,24 @@ class TestAdminMarksAccepted:
         assert done.confirmed_at == stamp
         again = client.post(url, post)
         assert _messages(again)[-1] == "0 presenter(s) marked as accepted."
+
+    def test_action_confirms_a_session_once_for_two_of_its_rows(
+        self, client, admin_user, conference, link
+    ):
+        extra = add_presenter(
+            link.session, make_presenter(conference), is_required=False
+        )
+        client.force_login(admin_user)
+        client.post(
+            reverse("admin:speakers_sessionpresenter_changelist"),
+            {"action": "mark_accepted", "_selected_action": [link.pk, extra.pk]},
+        )
+        link.refresh_from_db()
+        extra.refresh_from_db()
+        assert link.is_confirmed and extra.is_confirmed
+        log = ActivityLog.for_target(link.session)
+        assert log.filter(action="session.confirmed").count() == 1
+        assert log.filter(action="session.presenter_confirmed").count() == 2
 
     def test_action_needs_the_change_permission(self, client, link):
         viewer = User.objects.create_user(username="viewer", is_staff=True)

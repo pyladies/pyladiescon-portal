@@ -339,24 +339,34 @@ def mark_presenter_accepted(link, actor=None, when=None):
     anchored at this moment, and the session confirms itself when nothing
     blocks it. Returns whether the session was confirmed by it.
 
-    Two things an acceptance does are left out on purpose. No account is
-    linked or created, because nobody proved control of the address; and an
+    Three things an acceptance does are left out on purpose. No account is
+    linked or created, because nobody proved control of the address. An
     open invitation stays open, so its link still works as the presenter's
     way in (accepting it later links the account and confirms nothing new).
-    No email is sent either: the organizer is already talking to them.
+    And no email is sent: the organizer is already talking to them.
+
+    The row and the session's status are read again from the database, with
+    the row locked: a caller may hold a stale copy (the admin action hands
+    over one session object per row), and two clicks must not both confirm.
     """
-    if link.is_confirmed:
-        raise AcceptanceError(
-            f"{link.presenter.display_name} is already confirmed on this session."
-        )
-    if link.session.status in OFF_SCHEDULE_STATUSES:
-        raise AcceptanceError(
-            f"A session that is {link.session.get_status_display().lower()} "
-            "has nobody to confirm."
-        )
     # All or nothing, as accept_invitation is: a receiver that fails must not
     # leave the link confirmed with half a checklist behind it.
     with transaction.atomic():
+        confirmed_at = (
+            SessionPresenter.objects.select_for_update()
+            .values_list("confirmed_at", flat=True)
+            .get(pk=link.pk)
+        )
+        if confirmed_at is not None:
+            raise AcceptanceError(
+                f"{link.presenter.display_name} is already confirmed on this session."
+            )
+        link.session.refresh_from_db(fields=["status"])
+        if link.session.status in OFF_SCHEDULE_STATUSES:
+            raise AcceptanceError(
+                f"A session that is {link.session.get_status_display().lower()} "
+                "has nobody to confirm."
+            )
         link.confirm(when=when)
         ActivityLog.record(
             link.conference,

@@ -266,6 +266,7 @@ class SessionAdmin(admin.ModelAdmin):
         forms_by_link = {id(row.instance): row for row in formset.forms}
         for link in links:
             save_presenter_link(request, link, forms_by_link[id(link)])
+        formset.save_m2m()
 
 
 @admin.register(Presenter)

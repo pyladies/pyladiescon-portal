@@ -442,11 +442,16 @@ invitation stays open, so its link still signs them in and links the account
 later, and the session page keeps offering to send one while they have no
 account. No email is sent: the organizer is already talking to them.
 Declining through that link afterwards only stamps the invitation: the
-presenter stays confirmed, and taking them off is the organizer's call. In
-the Django admin, a date typed into an empty "Confirmed at" (on the session
-presenter, or on the session's inline row) runs the same service, as does
-the "Mark selected presenters as accepted" action; clearing the date is a
-plain save.
+presenter stays confirmed, and taking them off is the organizer's call.
+Their checklist carries the two automatic organizer items an invited
+presenter has, "Invitation sent" and "Presenter in portal", both due the day
+of the marking and neither tickable by hand: the first is done once an
+invitation goes out, the second once the presenter uses it. Until then they
+show as overdue in the organizer digest, which is the nudge to send the
+link. In the Django admin, a date typed into an empty "Confirmed at" (on the
+session presenter, or on the session's inline row) runs the same service, as
+does the "Mark selected presenters as accepted" action; clearing the date is
+a plain save.
 
 Someone an organizer added, who signs up and proposes before answering the
 invitation, proposes as that row: `services.proposing_presenter` falls back
