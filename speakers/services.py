@@ -346,15 +346,26 @@ def mark_presenter_accepted(link, actor=None, when=None):
     way in (accepting it later links the account and confirms nothing new).
     And no email is sent: the organizer is already talking to them.
 
-    The session's status and the row's date are read again from the
-    database, with both rows locked, the session first: a caller may hold a
-    stale copy (the admin action hands over one session object per row),
-    and two markings on one session must take their turn, so the second
-    sees what the first did.
+    The row's date and the session's status are read again from the
+    database, with both rows locked: a caller may hold a stale copy (the
+    admin action hands over one session object per row), and two markings
+    on one session must take their turn, so the second sees what the first
+    did. The presenter row is locked before the session, the order in which
+    ``accept_invitation`` writes them, so the two paths wait for each other
+    and never deadlock.
     """
     # All or nothing, as accept_invitation is: a receiver that fails must not
     # leave the link confirmed with half a checklist behind it.
     with transaction.atomic():
+        confirmed_at = (
+            SessionPresenter.objects.select_for_update()
+            .values_list("confirmed_at", flat=True)
+            .get(pk=link.pk)
+        )
+        if confirmed_at is not None:
+            raise AcceptanceError(
+                f"{link.presenter.display_name} is already confirmed on this session."
+            )
         link.session.status = (
             Session.objects.select_for_update()
             .values_list("status", flat=True)
@@ -364,15 +375,6 @@ def mark_presenter_accepted(link, actor=None, when=None):
             raise AcceptanceError(
                 f"A session that is {link.session.get_status_display().lower()} "
                 "has nobody to confirm."
-            )
-        confirmed_at = (
-            SessionPresenter.objects.select_for_update()
-            .values_list("confirmed_at", flat=True)
-            .get(pk=link.pk)
-        )
-        if confirmed_at is not None:
-            raise AcceptanceError(
-                f"{link.presenter.display_name} is already confirmed on this session."
             )
         link.confirm(when=when)
         ActivityLog.record(

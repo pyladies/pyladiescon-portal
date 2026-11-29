@@ -7,6 +7,8 @@ import pytest
 from django.contrib.auth.models import Permission, User
 from django.contrib.messages import get_messages
 from django.core import mail
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from pytest_django.asserts import assertRedirects
 
@@ -178,6 +180,14 @@ class TestMarkPresenterAccepted:
             .count()
             == 1
         )
+
+    def test_locks_the_presenter_row_then_the_session(self, link):
+        with CaptureQueriesContext(connection) as queries:
+            mark_presenter_accepted(link)
+        locked = [q["sql"] for q in queries if "FOR UPDATE" in q["sql"]]
+        assert len(locked) == 2
+        assert '"speakers_sessionpresenter"' in locked[0]
+        assert '"speakers_session"' in locked[1]
 
     def test_refuses_a_cancelled_session(self, link):
         link.session.status = SessionStatus.CANCELLED
