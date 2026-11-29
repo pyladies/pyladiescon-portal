@@ -343,6 +343,9 @@ class TestOrganizerDigest:
 
 @pytest.mark.django_db
 class TestFailureIsolation:
+    """These run on the real clock: the items are due relative to today, and
+    the task in the first test has no other clock to use."""
+
     def test_one_failed_send_does_not_abort_the_day(self, conference, enabled):
         ada = make_presenter(conference, email="ada@example.com")
         bea = make_presenter(conference, email="bea@example.com")
@@ -362,7 +365,7 @@ class TestFailureIsolation:
                 raise RuntimeError("smtp down")
 
         with mock.patch("speakers.reminders.send_email", side_effect=flaky):
-            sent = send_checklist_digests(conference, now=NOW)
+            sent = send_checklist_digests(conference)
         assert sent == 1 and sent.failed == 1 and len(calls) == 2
         # The failed digest is not marked as sent (its rows rolled back with
         # the send), so it goes out next time; the delivered one is recorded.
@@ -387,7 +390,7 @@ class TestFailureIsolation:
         with mock.patch(
             "speakers.reminders.send_email", side_effect=RuntimeError("smtp down")
         ):
-            sent = send_checklist_digests(conference, now=NOW)
+            sent = send_checklist_digests(conference)
         assert sent == 0 and sent.failed == 1
         assert not ReminderLog.objects.exists()
 
