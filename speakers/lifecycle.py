@@ -27,7 +27,7 @@ def confirm_session_if_ready(session, actor=None):
         "session.confirmed",
         target=session,
         actor=actor,
-        message="All required presenters accepted their invitations",
+        message="All required presenters are confirmed",
     )
     return True
 

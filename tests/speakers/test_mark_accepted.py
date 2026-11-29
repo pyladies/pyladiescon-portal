@@ -4,7 +4,7 @@ the session page, and the two ways in through the Django admin."""
 from datetime import datetime, timezone
 
 import pytest
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Permission, User
 from django.contrib.messages import get_messages
 from django.core import mail
 from django.urls import reverse
@@ -176,7 +176,7 @@ class TestSessionMarkAcceptedView:
         assert link.is_confirmed
         page = client.get(link.session.get_absolute_url()).content.decode()
         assert _accept_url(link) not in page
-        assert "Marked as accepted by an organizer" in page
+        assert "Confirmed, with no portal account yet" in page
         # With no account yet, an invitation is still how they get in.
         assert "Send invitation" in page
 
@@ -299,6 +299,18 @@ class TestAdminMarksAccepted:
         assert done.confirmed_at == stamp
         again = client.post(url, post)
         assert _messages(again)[-1] == "0 presenter(s) marked as accepted."
+
+    def test_action_needs_the_change_permission(self, client, link):
+        viewer = User.objects.create_user(username="viewer", is_staff=True)
+        viewer.user_permissions.add(
+            Permission.objects.get(codename="view_sessionpresenter")
+        )
+        client.force_login(viewer)
+        url = reverse("admin:speakers_sessionpresenter_changelist")
+        assert "mark_accepted" not in client.get(url).content.decode()
+        client.post(url, {"action": "mark_accepted", "_selected_action": [link.pk]})
+        link.refresh_from_db()
+        assert not link.is_confirmed
 
     def test_session_inline_takes_the_same_path(
         self, client, admin_user, conference, link

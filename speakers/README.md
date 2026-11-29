@@ -440,7 +440,8 @@ logged with the organizer as the actor. Three things an acceptance does are
 left out. No account is linked, because nobody proved the address. The
 invitation stays open, so its link still signs them in and links the account
 later, and the session page keeps offering to send one while they have no
-account. No email is sent: the organizer is already talking to them. In the
+account. Declining through that link afterwards only stamps the invitation:
+the presenter stays confirmed, and taking them off is the organizer's call. No email is sent: the organizer is already talking to them. In the
 Django admin, a date typed into an empty "Confirmed at" (on the session
 presenter, or on the session's inline row) runs the same service, as does
 the "Mark selected presenters as accepted" action; clearing the date is a

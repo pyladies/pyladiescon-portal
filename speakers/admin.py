@@ -304,7 +304,9 @@ class SessionPresenterAdmin(admin.ModelAdmin):
     def save_model(self, request, obj, form, change):
         save_presenter_link(request, obj, form)
 
-    @admin.action(description="Mark selected presenters as accepted")
+    @admin.action(
+        permissions=["change"], description="Mark selected presenters as accepted"
+    )
     def mark_accepted(self, request, queryset):
         """The organizers' "Mark as accepted", for several rows at once."""
         accepted = 0
