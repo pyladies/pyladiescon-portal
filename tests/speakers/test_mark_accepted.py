@@ -22,6 +22,7 @@ from speakers.models import (
 from speakers.seeds import seed_checklists
 from speakers.services import (
     AcceptanceError,
+    _refuse_off_schedule,
     accept_invitation,
     decline_invitation,
     mark_presenter_accepted,
@@ -188,6 +189,26 @@ class TestMarkPresenterAccepted:
         assert len(locked) == 2
         assert '"speakers_sessionpresenter"' in locked[0]
         assert '"speakers_session"' in locked[1]
+
+    def test_takes_no_lock_on_a_session_it_refuses(self, link):
+        link.session.status = SessionStatus.PROPOSED
+        link.session.save(update_fields=["status"])
+        with CaptureQueriesContext(connection) as queries:
+            with pytest.raises(AcceptanceError, match="proposed"):
+                mark_presenter_accepted(link)
+        assert not [q for q in queries if "FOR UPDATE" in q["sql"]]
+
+    def test_refuses_a_session_cancelled_behind_its_back(self, link, monkeypatch):
+        """The status read under the lock is the one that decides."""
+        seen = iter([SessionStatus.DRAFT, SessionStatus.CANCELLED])
+        monkeypatch.setattr(
+            "speakers.services._refuse_off_schedule",
+            lambda link, status: _refuse_off_schedule(link, next(seen)),
+        )
+        with pytest.raises(AcceptanceError, match="cancelled"):
+            mark_presenter_accepted(link)
+        link.refresh_from_db()
+        assert not link.is_confirmed
 
     def test_refuses_a_cancelled_session(self, link):
         link.session.status = SessionStatus.CANCELLED

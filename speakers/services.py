@@ -331,6 +331,15 @@ class AcceptanceError(ValueError):
     """A presenter who cannot be marked as accepted on a session."""
 
 
+def _refuse_off_schedule(link, status):
+    """Raise when ``status`` is one where the session has nobody to confirm."""
+    if status in OFF_SCHEDULE_STATUSES:
+        raise AcceptanceError(
+            f"A session that is {SessionStatus(status).label.lower()} "
+            "has nobody to confirm."
+        )
+
+
 def mark_presenter_accepted(link, actor=None, when=None):
     """An organizer says yes for a presenter who never answered through the
     portal: they are presenting, but lost the invitation or never opened it.
@@ -350,10 +359,17 @@ def mark_presenter_accepted(link, actor=None, when=None):
     database, with both rows locked: a caller may hold a stale copy (the
     admin action hands over one session object per row), and two markings
     on one session must take their turn, so the second sees what the first
-    did. The presenter row is locked before the session, the order in which
-    ``accept_invitation`` writes them, so the two paths wait for each other
-    and never deadlock.
+    did.
+
+    The presenter row is locked before the session, the order in which
+    ``accept_invitation`` writes them, so a marking and an acceptance wait
+    for each other. ``approve_proposal`` writes them the other way round,
+    which is why a proposed or rejected session is refused before any lock
+    is taken: a marking never holds a lock on a session being answered.
     """
+    _refuse_off_schedule(
+        link, Session.objects.values_list("status", flat=True).get(pk=link.session_id)
+    )
     # All or nothing, as accept_invitation is: a receiver that fails must not
     # leave the link confirmed with half a checklist behind it.
     with transaction.atomic():
@@ -371,11 +387,7 @@ def mark_presenter_accepted(link, actor=None, when=None):
             .values_list("status", flat=True)
             .get(pk=link.session_id)
         )
-        if link.session.status in OFF_SCHEDULE_STATUSES:
-            raise AcceptanceError(
-                f"A session that is {link.session.get_status_display().lower()} "
-                "has nobody to confirm."
-            )
+        _refuse_off_schedule(link, link.session.status)
         link.confirm(when=when)
         ActivityLog.record(
             link.conference,
