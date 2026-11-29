@@ -376,10 +376,13 @@ open the tab their target lives in.
                                                 {% endif %}
                                             </span>
                                             {% if link.is_confirmed %}
-                                                <i class="fa-solid fa-check text-success" title="{{ confirmed_label }}"></i>
+                                                <span class="badge text-bg-success text-nowrap">
+                                                    <i class="fa-solid fa-check" aria-hidden="true"></i> {{ confirmed_label }}
+                                                </span>
                                             {% else %}
-                                                <i class="fa-regular fa-clock text-secondary"
-                                                   title="{{ pending_label }}"></i>
+                                                <span class="badge text-bg-warning text-nowrap">
+                                                    <i class="fa-regular fa-clock" aria-hidden="true"></i> {{ pending_label }}
+                                                </span>
                                             {% endif %}
                                         </div>
                                         {% if invitation %}
@@ -390,7 +393,12 @@ open the tab their target lives in.
                                                 {% endif %}
                                             </div>
                                         {% endif %}
-                                        {% if is_organizer and not link.is_confirmed %}
+                                        {% if link.is_confirmed and not link.presenter.user_id %}
+                                            <div class="small text-secondary mt-1">
+                                                {% trans "Marked as accepted by an organizer. They have no portal account yet: an invitation link signs them in." %}
+                                            </div>
+                                        {% endif %}
+                                        {% if is_organizer and not link.is_confirmed or is_organizer and not link.presenter.user_id %}
                                             <details class="mt-2">
                                                 <summary class="small">
                                                     {% if invitation and invitation.sent_at %}
@@ -449,14 +457,24 @@ open the tab their target lives in.
                                                     </form>
                                                 </details>
                                             {% endwith %}
-                                            <form method="post"
-                                                  class="mt-1"
-                                                  action="{% url 'speakers:session_remove_presenter' session.slug link.pk %}">
-                                                {% csrf_token %}
-                                                <button class="btn btn-link btn-sm text-danger p-0" type="submit">
-                                                    {% trans "Remove from session" %}
-                                                </button>
-                                            </form>
+                                            <div class="d-flex flex-wrap align-items-center gap-3 mt-2">
+                                                {% if not link.is_confirmed and can_mark_accepted %}
+                                                    <form method="post"
+                                                          action="{% url 'speakers:session_mark_accepted' session.slug link.pk %}">
+                                                        {% csrf_token %}
+                                                        <button class="btn btn-sm btn-outline-success" type="submit">
+                                                            <i class="fa-solid fa-check" aria-hidden="true"></i> {% trans "Mark as accepted" %}
+                                                        </button>
+                                                    </form>
+                                                {% endif %}
+                                                <form method="post"
+                                                      action="{% url 'speakers:session_remove_presenter' session.slug link.pk %}">
+                                                    {% csrf_token %}
+                                                    <button class="btn btn-link btn-sm text-danger p-0" type="submit">
+                                                        {% trans "Remove from session" %}
+                                                    </button>
+                                                </form>
+                                            </div>
                                         {% endif %}
                                     </li>
                                 {% endwith %}

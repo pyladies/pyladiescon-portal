@@ -107,6 +107,11 @@ urlpatterns = [
         name="session_remove_presenter",
     ),
     path(
+        "sessions/<slug:slug>/presenters/<int:link_pk>/accept/",
+        views.SessionMarkAcceptedView.as_view(),
+        name="session_mark_accepted",
+    ),
+    path(
         "sessions/<slug:slug>/presenters/<int:link_pk>/invite/",
         views.SessionInviteView.as_view(),
         name="session_invite",

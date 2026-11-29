@@ -46,6 +46,7 @@ from .clock import today
 from .constants import (
     DEFAULT_GUIDE_KEY,
     MAX_PENDING_PROPOSALS,
+    OFF_SCHEDULE_STATUSES,
     OPEN_ITEM_STATUSES,
     VIDEO_KINDS,
     AssigneeDefault,
@@ -142,6 +143,7 @@ from .rules import evaluate_items
 from .schedule import presenter_schedule
 from .seeds import seed_checklists
 from .services import (
+    AcceptanceError,
     InvitationError,
     ProposalError,
     accept_invitation,
@@ -150,6 +152,7 @@ from .services import (
     change_presenter_role,
     claim_presenter,
     decline_invitation,
+    mark_presenter_accepted,
     pending_proposals,
     presenter_added_to_session,
     proposals_open,
@@ -354,6 +357,7 @@ class SessionDetailView(SessionScopedMixin, DetailView):
             for link in self.object.presenter_links
         }
         context["invite_form"] = InviteForm()
+        context["can_mark_accepted"] = self.object.status not in OFF_SCHEDULE_STATUSES
         # A proposed session is answered here as well as on the queue: this
         # is the page with the whole thing on it to read.
         context["proposal"] = (
@@ -905,6 +909,31 @@ class SessionInviteView(OrganizerSessionActionMixin, View):
         invitation.message_md = form.cleaned_data.get("message_md", "")
         send_invitation(invitation, actor=request.user)
         messages.success(request, f"Invitation sent to {link.presenter.email}.")
+        return redirect(session.get_absolute_url())
+
+
+class SessionMarkAcceptedView(OrganizerSessionActionMixin, View):
+    """Confirm a presenter who said yes somewhere other than the portal."""
+
+    def post(self, request, slug, link_pk):
+        session = self.get_session()
+        link = get_object_or_404(
+            session.session_presenters.select_related("presenter", "session"),
+            pk=link_pk,
+        )
+        try:
+            session_confirmed = mark_presenter_accepted(link, actor=request.user)
+        except AcceptanceError as exc:
+            messages.error(request, str(exc))
+            return redirect(session.get_absolute_url())
+        note = f"{link.presenter.display_name} is marked as accepted."
+        if session_confirmed:
+            note += " The session is now confirmed."
+        else:
+            session.refresh_from_db(fields=["status"])
+            if session.status in (SessionStatus.DRAFT, SessionStatus.INVITED):
+                note += " The session is still waiting on something else."
+        messages.success(request, note)
         return redirect(session.get_absolute_url())
 
 
