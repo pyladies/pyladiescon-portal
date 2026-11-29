@@ -430,6 +430,30 @@ onboarding, and the organizers keep deciding what is on the program. An
 earlier build let them add a session outright, which left two ways in that
 said different things on the same pages.
 
+A presenter who said yes somewhere else and never answered the invitation is
+confirmed by an organizer: "Mark as accepted" on the session page
+(`services.mark_presenter_accepted`). It is the acceptance path again, with
+the organizer standing in for the click: the link is confirmed, the
+checklists are created and dated from that moment, the session confirms
+itself when nothing else is open, and `session.presenter_confirmed` is
+logged with the organizer as the actor. Three things an acceptance does are
+left out. No account is linked, because nobody proved the address. The
+invitation stays open, so its link still signs them in and links the account
+later, and the session page keeps offering to send one while they have no
+account. No email is sent: the organizer is already talking to them.
+Declining through that link afterwards only stamps the invitation: the
+presenter stays confirmed, and taking them off is the organizer's call.
+Their checklist carries the automatic organizer items an invited presenter
+gets: "Invitation sent", and "Presenter in portal" when they have no general
+checklist yet. Both are due on the date of the acceptance, and neither can
+be ticked by hand: the first is done once an invitation goes out, the second
+once the presenter accepts it. The organizer digest lists them once; after
+that they sit overdue on the board and the checklist queue, and an organizer
+can skip them when no invitation will be sent. In the Django admin, a date
+typed into an empty "Confirmed at" (on the session presenter, or on the
+session's inline row) runs the same service, as does the "Mark selected
+presenters as accepted" action; clearing the date is a plain save.
+
 Someone an organizer added, who signs up and proposes before answering the
 invitation, proposes as that row: `services.proposing_presenter` falls back
 to an unclaimed row for one of the account's verified addresses, ignoring

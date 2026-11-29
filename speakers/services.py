@@ -20,6 +20,7 @@ from common.tasks import enqueue
 from .checklists import instantiate_presenter_checklist
 from .constants import (
     MAX_PENDING_PROPOSALS,
+    OFF_SCHEDULE_STATUSES,
     OPEN_ITEM_STATUSES,
     ChecklistScope,
     ProposalDecision,
@@ -34,6 +35,7 @@ from .models import (
     InvitationStatus,
     Presenter,
     Proposal,
+    Session,
     SessionPresenter,
     SessionType,
     SpeakerSettings,
@@ -323,6 +325,88 @@ def _confirm_from_general_acceptance(link, actor):
     # connection would otherwise look for a row this transaction has not
     # committed and log the email as a legitimate skip.
     transaction.on_commit(lambda: enqueue(send_added_to_session_email_task, link.pk))
+
+
+class AcceptanceError(ValueError):
+    """A presenter who cannot be marked as accepted on a session."""
+
+
+def _refuse_off_schedule(link, status):
+    """Raise when ``status`` is one where the session has nobody to confirm."""
+    if status in OFF_SCHEDULE_STATUSES:
+        raise AcceptanceError(
+            f"A session that is {SessionStatus(status).label.lower()} "
+            "has nobody to confirm."
+        )
+
+
+def mark_presenter_accepted(link, actor=None, when=None):
+    """An organizer says yes for a presenter who never answered through the
+    portal: they are presenting, but lost the invitation or never opened it.
+
+    The same path an accepted invitation takes, with the organizer standing
+    in for the click: the link is confirmed, the checklists are created and
+    anchored at this moment, and the session confirms itself when nothing
+    blocks it. Returns whether the session was confirmed by it.
+
+    Three things an acceptance does are left out on purpose. No account is
+    linked or created, because nobody proved control of the address. An
+    open invitation stays open, so its link still works as the presenter's
+    way in (accepting it later links the account and confirms nothing new).
+    And no email is sent: the organizer is already talking to them.
+
+    The row's date and the session's status are read again from the
+    database, with both rows locked: a caller may hold a stale copy (the
+    admin action hands over one session object per row), and two markings
+    on one session must take their turn, so the second sees what the first
+    did.
+
+    The presenter row is locked before the session, the order in which
+    ``accept_invitation`` writes them, so a marking and an acceptance wait
+    for each other. ``approve_proposal`` writes them the other way round,
+    which is why a proposed or rejected session is refused before any lock
+    is taken: a marking never holds a lock on a session being answered.
+    """
+    _refuse_off_schedule(
+        link, Session.objects.values_list("status", flat=True).get(pk=link.session_id)
+    )
+    # All or nothing, as accept_invitation is: a receiver that fails must not
+    # leave the link confirmed with half a checklist behind it.
+    with transaction.atomic():
+        confirmed_at = (
+            SessionPresenter.objects.select_for_update()
+            .values_list("confirmed_at", flat=True)
+            .get(pk=link.pk)
+        )
+        if confirmed_at is not None:
+            raise AcceptanceError(
+                f"{link.presenter.display_name} is already confirmed on this session."
+            )
+        link.session.status = (
+            Session.objects.select_for_update()
+            .values_list("status", flat=True)
+            .get(pk=link.session_id)
+        )
+        _refuse_off_schedule(link, link.session.status)
+        link.confirm(when=when)
+        ActivityLog.record(
+            link.conference,
+            "session.presenter_confirmed",
+            target=link.session,
+            actor=actor,
+            message=f"{link.presenter.display_name} marked as accepted by an organizer",
+            presenter_id=link.presenter_id,
+            on_behalf=True,
+        )
+        invitation_accepted.send(
+            sender=Invitation,
+            invitation=None,
+            presenter=link.presenter,
+            user=link.presenter.user,
+            session_presenters=[link],
+            accepted_at=link.confirmed_at,
+        )
+        return confirm_session_if_ready(link.session, actor=actor)
 
 
 def change_presenter_role(link, role, *, is_required=None, actor=None):

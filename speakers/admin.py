@@ -1,5 +1,5 @@
 from django import forms
-from django.contrib import admin
+from django.contrib import admin, messages
 
 from portal.admin_filters import ActiveConferenceFilter
 
@@ -26,6 +26,7 @@ from .models import (
     SharedFileNotice,
     SpeakerSettings,
 )
+from .services import AcceptanceError, mark_presenter_accepted
 
 
 class SpeakerSettingsAdminForm(forms.ModelForm):
@@ -188,11 +189,55 @@ class SessionTypeAdmin(admin.ModelAdmin):
     filter_horizontal = ("roles",)
 
 
+CONFIRMED_AT_HELP = (
+    "When the presenter accepted. Fill it in on a row that has none to mark "
+    "them as accepted: they get their checklist and the session is confirmed "
+    "when nothing else is open, as if they had accepted the invitation."
+)
+
+
+def accept_from_admin(request, link, when=None):
+    """Mark ``link`` as accepted for the admin, turning a refusal into a
+    message. Returns whether the presenter was confirmed."""
+    try:
+        mark_presenter_accepted(link, actor=request.user, when=when)
+    except AcceptanceError as exc:
+        messages.error(request, str(exc))
+        return False
+    return True
+
+
+def save_presenter_link(request, link, form):
+    """Save a SessionPresenter edited in the admin.
+
+    A ``confirmed_at`` filled in on a row that had none is an organizer
+    accepting for the presenter, so the row is saved unconfirmed and then
+    taken down the acceptance path, which stamps it and does what the bare
+    field cannot: the checklists and the session's confirmation. Any other
+    edit, clearing the date included, is saved as it stands.
+    """
+    accepting = (
+        link.confirmed_at is not None
+        and "confirmed_at" in form.changed_data
+        and form.initial.get("confirmed_at") is None
+    )
+    if not accepting:
+        link.save()
+        return
+    when, link.confirmed_at = link.confirmed_at, None
+    link.save()
+    accept_from_admin(request, link, when=when)
+
+
 class SessionPresenterInline(admin.TabularInline):
     model = SessionPresenter
     extra = 0
     fields = ("presenter", "role", "order", "confirmed_at")
     autocomplete_fields = ("presenter",)
+
+    def get_formset(self, request, obj=None, **kwargs):
+        kwargs["help_texts"] = {"confirmed_at": CONFIRMED_AT_HELP}
+        return super().get_formset(request, obj, **kwargs)
 
 
 class ScheduleSlotInline(admin.StackedInline):
@@ -209,6 +254,19 @@ class SessionAdmin(admin.ModelAdmin):
     list_select_related = ("conference", "kind")
     prepopulated_fields = {"slug": ("title",)}
     inlines = [SessionPresenterInline, ScheduleSlotInline]
+
+    def save_formset(self, request, form, formset, change):
+        """Presenter rows go through ``save_presenter_link``, so a date typed
+        into "Confirmed at" is an acceptance and not just a date."""
+        if formset.model is not SessionPresenter:
+            return super().save_formset(request, form, formset, change)
+        links = formset.save(commit=False)
+        for removed in formset.deleted_objects:
+            removed.delete()
+        forms_by_link = {id(row.instance): row for row in formset.forms}
+        for link in links:
+            save_presenter_link(request, link, forms_by_link[id(link)])
+        formset.save_m2m()
 
 
 @admin.register(Presenter)
@@ -231,9 +289,37 @@ class PresenterAdmin(admin.ModelAdmin):
 @admin.register(SessionPresenter)
 class SessionPresenterAdmin(admin.ModelAdmin):
     list_display = ("presenter", "session", "role", "order", "confirmed_at")
-    list_filter = (ActiveConferenceFilter, "role")
+    list_filter = (
+        ActiveConferenceFilter,
+        "role",
+        ("confirmed_at", admin.EmptyFieldListFilter),
+    )
     list_select_related = ("presenter", "session", "role", "conference")
     autocomplete_fields = ("session", "presenter")
+    actions = ["mark_accepted"]
+
+    def get_form(self, request, obj=None, change=False, **kwargs):
+        kwargs["help_texts"] = {"confirmed_at": CONFIRMED_AT_HELP}
+        return super().get_form(request, obj, change=change, **kwargs)
+
+    def save_model(self, request, obj, form, change):
+        save_presenter_link(request, obj, form)
+
+    @admin.action(
+        permissions=["change"], description="Mark selected presenters as accepted"
+    )
+    def mark_accepted(self, request, queryset):
+        """The organizers' "Mark as accepted", for several rows at once."""
+        accepted = 0
+        for link in queryset.filter(confirmed_at__isnull=True).select_related(
+            "presenter", "session", "conference"
+        ):
+            accepted += accept_from_admin(request, link)
+        self.message_user(
+            request,
+            f"{accepted} presenter(s) marked as accepted.",
+            messages.SUCCESS if accepted else messages.WARNING,
+        )
 
 
 @admin.register(Room)
