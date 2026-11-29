@@ -16,6 +16,7 @@ from speakers.seeds import seed_checklists
 from speakers.services import (
     AcceptanceError,
     accept_invitation,
+    decline_invitation,
     mark_presenter_accepted,
     send_invitation,
 )
@@ -130,6 +131,19 @@ class TestMarkPresenterAccepted:
         link.presenter.refresh_from_db()
         assert link.presenter.user == user
         assert link.confirmed_at == confirmed_at
+
+    def test_a_later_decline_leaves_them_confirmed(self, link, organizer):
+        invitation = make_invitation(link.presenter, link.session)
+        send_invitation(invitation)
+        mark_presenter_accepted(link, actor=organizer)
+
+        decline_invitation(invitation)
+
+        link.refresh_from_db()
+        link.session.refresh_from_db()
+        assert invitation.status == InvitationStatus.DECLINED
+        assert link.is_confirmed
+        assert link.session.status == SessionStatus.CONFIRMED
 
     def test_uses_the_moment_it_is_given(self, link):
         when = datetime(2026, 11, 1, 9, 30, tzinfo=timezone.utc)

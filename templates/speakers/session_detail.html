@@ -393,7 +393,7 @@ open the tab their target lives in.
                                                 {% endif %}
                                             </div>
                                         {% endif %}
-                                        {% if link.is_confirmed and not link.presenter.user_id %}
+                                        {% if is_organizer and link.is_confirmed and not link.presenter.user_id %}
                                             <div class="small text-secondary mt-1">
                                                 {% trans "Confirmed, with no portal account yet: an invitation link signs them in." %}
                                             </div>
