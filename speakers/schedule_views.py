@@ -16,14 +16,15 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Count, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views import View
-from django.views.generic import TemplateView
+from django.views.generic import CreateView, ListView, TemplateView, UpdateView
 
 from .constants import OFF_SCHEDULE_STATUSES, SessionStatus
-from .forms import ProgramItemForm
+from .forms import ProgramItemForm, RoomForm
 from .mixins import SpeakerOrganizerRequiredMixin
 from .models import ActivityLog, Room, ScheduleSlot, Session
 from .schedule import (
@@ -431,3 +432,77 @@ class SlotView(LoginRequiredMixin, SpeakerOrganizerRequiredMixin, View):
             raise SlotError("A slot cannot run longer than a day.")
         slot.save()
         return slot, created
+
+
+class RoomListView(LoginRequiredMixin, SpeakerOrganizerRequiredMixin, ListView):
+    """Settings: the edition's rooms, and how many sessions sit in each.
+
+    Organizers add a room here instead of in the admin, so whoever accepts
+    a sprint project can give it a lane without being a superuser.
+    """
+
+    template_name = "speakers/rooms.html"
+    context_object_name = "rooms"
+
+    def get_queryset(self):
+        return Room.objects.filter(conference=self.conference).annotate(
+            placed=Count(
+                "slots",
+                filter=~Q(slots__session__status__in=OFF_SCHEDULE_STATUSES),
+            )
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update({"conference": self.conference, "rail_active": "rooms"})
+        return context
+
+
+class RoomFormMixin(LoginRequiredMixin, SpeakerOrganizerRequiredMixin):
+    """Shared by the add and edit forms: edition-scoped rows, the edition
+    passed to the form, the change written to the activity log."""
+
+    model = Room
+    form_class = RoomForm
+    template_name = "speakers/room_form.html"
+    log_action = ""
+
+    def get_queryset(self):
+        return Room.objects.filter(conference=self.conference)
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["conference"] = self.conference
+        return kwargs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update({"conference": self.conference, "rail_active": "rooms"})
+        return context
+
+    def get_success_url(self):
+        if "add_another" in self.request.POST:
+            return reverse("speakers:room_create")
+        return reverse("speakers:room_list")
+
+    def form_valid(self, form):
+        with transaction.atomic():
+            response = super().form_valid(form)
+            ActivityLog.record(
+                self.conference,
+                self.log_action,
+                target=self.object,
+                actor=self.request.user,
+                message=self.object.name,
+                changed=form.changed_data,
+            )
+        messages.success(self.request, f"Saved {self.object.name}.")
+        return response
+
+
+class RoomCreateView(RoomFormMixin, CreateView):
+    log_action = "room.created"
+
+
+class RoomUpdateView(RoomFormMixin, UpdateView):
+    log_action = "room.updated"

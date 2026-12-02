@@ -8,7 +8,7 @@ Rule: rails are menus (sections + actions), never data rows. The team list and
 sponsor table live in the content area.
 
 Expects:
-    active: one of: "dashboard", "volunteers", "teams", "conferences", "program_types",
+    active: one of: "dashboard", "volunteers", "teams", "conferences", "program_types", "rooms",
              "sessions", "presenters", "proposals", "checklists", "templates", "gates", "handbook", "sponsors", "tiers", "add" (the Add sponsor action), "next_year".
              Anything else = no item highlighted.
 Uses from the user_capabilities context processor:
@@ -95,6 +95,12 @@ layout, as before.
             {% include "portal/_sidebar_item.html" with url=gates_url label=_("Readiness gates") icon="fa-hourglass-half" active=True only %}
         {% else %}
             {% include "portal/_sidebar_item.html" with url=gates_url label=_("Readiness gates") icon="fa-hourglass-half" only %}
+        {% endif %}
+        {% url 'speakers:room_list' as rooms_url %}
+        {% if active == "rooms" %}
+            {% include "portal/_sidebar_item.html" with url=rooms_url label=_("Rooms") icon="fa-door-open" active=True only %}
+        {% else %}
+            {% include "portal/_sidebar_item.html" with url=rooms_url label=_("Rooms") icon="fa-door-open" only %}
         {% endif %}
         {% url 'speakers:program_types' as program_types_url %}
         {% if active == "program_types" %}

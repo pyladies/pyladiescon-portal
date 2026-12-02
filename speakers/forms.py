@@ -30,6 +30,7 @@ from .models import (
     Presenter,
     PresenterRole,
     ReadinessGate,
+    Room,
     Session,
     SessionPresenter,
     SessionType,
@@ -482,6 +483,46 @@ def _unique_code(form, model, noun):
     if clash.exists():
         raise forms.ValidationError(f"A {noun} with this code already exists.")
     return code
+
+
+class RoomForm(forms.ModelForm):
+    """A room the schedule can place sessions in (the Rooms page)."""
+
+    class Meta:
+        model = Room
+        fields = ["name", "kind", "url", "discord_id", "is_active"]
+        labels = {
+            "url": "Link",
+            "discord_id": "Discord channel id",
+            "is_active": "In use",
+        }
+        help_texts = {
+            "name": "What the schedule calls it, for example the Discord "
+            "channel's name.",
+            "url": "Where people go to join: for a Discord room, the channel's "
+            "address.",
+            "is_active": "Untick to retire the room. Nothing new can be placed "
+            "in it, and it stays on the grid while a session is still there.",
+        }
+
+    def __init__(self, *args, conference, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.conference = conference
+        self.instance.conference = conference
+
+    def clean_name(self):
+        """Refuse a second room of the same name in the edition.
+
+        The model's unique constraint spans ``conference``, which is not a
+        form field, so Django's constraint validation skips it here. Case
+        is ignored: two lanes that differ by a capital are one mistake."""
+        name = self.cleaned_data["name"].strip()
+        clash = Room.objects.filter(
+            conference=self.conference, name__iexact=name
+        ).exclude(pk=self.instance.pk)
+        if clash.exists():
+            raise forms.ValidationError("A room with this name already exists.")
+        return name
 
 
 class PresenterRoleForm(forms.ModelForm):

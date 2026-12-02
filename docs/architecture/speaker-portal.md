@@ -314,7 +314,7 @@ An organizer invites a presenter to a specific session (or, for panelists, to th
 
 > **Built** (M3, 3 October 2026): the models and the validation below, in `ScheduleSlot.clean()` and `ScheduleSlot.presenter_clashes()`. The editor and the schedule views are §10, not yet built.
 
-**Room** — `name`, `discord_id`, `url`, `kind` (`STAGE`, `VOICE`, `TEXT`, `FORUM`), `is_active`. Deliberately generic: for an online edition a room is typically a Discord channel, created on Discord by hand and recorded here, but nothing else in the portal cares where a room actually is.
+**Room** — `name`, `discord_id`, `url`, `kind` (`STAGE`, `VOICE`, `TEXT`, `FORUM`), `is_active`. Deliberately generic: for an online edition a room is typically a Discord channel, created on Discord by hand and recorded here, but nothing else in the portal cares where a room actually is. Organizers add, edit and retire rooms on the **Rooms** settings page (`speakers:room_list`), so no step of accepting, placing and publishing a session needs the admin or a superuser.
 
 **ScheduleSlot** — one per session: `room` (nullable — null means *every room*, so the opening or a break spans the whole grid), `start_utc`, `end_utc`. `end_utc` defaults from the session duration.
 
