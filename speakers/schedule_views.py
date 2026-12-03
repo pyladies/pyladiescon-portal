@@ -16,14 +16,15 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Count, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views import View
-from django.views.generic import TemplateView
+from django.views.generic import CreateView, ListView, TemplateView, UpdateView
 
 from .constants import OFF_SCHEDULE_STATUSES, SessionStatus
-from .forms import ProgramItemForm
+from .forms import ProgramItemForm, RoomForm
 from .mixins import SpeakerOrganizerRequiredMixin
 from .models import ActivityLog, Room, ScheduleSlot, Session
 from .schedule import (
@@ -431,3 +432,121 @@ class SlotView(LoginRequiredMixin, SpeakerOrganizerRequiredMixin, View):
             raise SlotError("A slot cannot run longer than a day.")
         slot.save()
         return slot, created
+
+
+class RoomListView(LoginRequiredMixin, SpeakerOrganizerRequiredMixin, ListView):
+    """Settings: the edition's rooms, and how many sessions sit in each.
+
+    Organizers add a room here instead of in the admin, so whoever accepts
+    a sprint project can give it a lane without being a superuser.
+
+    Two counts, because the grid and what speakers were told can differ
+    until the next publish: a room with nothing on the grid may still hold
+    a session in the confirmed schedule.
+    """
+
+    template_name = "speakers/rooms.html"
+    context_object_name = "rooms"
+
+    def get_queryset(self):
+        return (
+            Room.objects.filter(conference=self.conference)
+            # Two reverse joins multiply each other's rows, hence distinct.
+            .annotate(
+                placed=Count(
+                    "slots",
+                    filter=~Q(slots__session__status__in=OFF_SCHEDULE_STATUSES),
+                    distinct=True,
+                ),
+                confirmed=Count(
+                    "published_slots",
+                    filter=~Q(
+                        published_slots__session__status__in=OFF_SCHEDULE_STATUSES
+                    ),
+                    distinct=True,
+                ),
+            )
+            # The counts group the query, which drops the model's ordering.
+            .order_by("name")
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update({"conference": self.conference, "rail_active": "rooms"})
+        return context
+
+
+class RoomFormMixin(LoginRequiredMixin, SpeakerOrganizerRequiredMixin):
+    """Shared by the add and edit forms: edition-scoped rows, the edition
+    passed to the form, the change written to the activity log."""
+
+    model = Room
+    form_class = RoomForm
+    template_name = "speakers/room_form.html"
+    log_action = ""
+
+    def get_queryset(self):
+        return Room.objects.filter(conference=self.conference)
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["conference"] = self.conference
+        return kwargs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update({"conference": self.conference, "rail_active": "rooms"})
+        return context
+
+    def get_success_url(self):
+        if "add_another" in self.request.POST:
+            return reverse("speakers:room_create")
+        return reverse("speakers:room_list")
+
+    def form_valid(self, form):
+        """Save, log what changed, and say so when a retired room is still
+        in use. A save that changed nothing writes no log entry."""
+        with transaction.atomic():
+            response = super().form_valid(form)
+            if form.changed_data:
+                ActivityLog.record(
+                    self.conference,
+                    self.log_action,
+                    target=self.object,
+                    actor=self.request.user,
+                    message=self.object.name,
+                    changed=form.changed_data,
+                )
+        messages.success(self.request, f"Saved {self.object.name}.")
+        if "is_active" in form.changed_data and not self.object.is_active:
+            self.warn_still_in_use()
+        return response
+
+    def warn_still_in_use(self):
+        """Retiring is allowed with sessions still in the room; the
+        organizer is told what is left there, on the grid and in the
+        schedule speakers have."""
+        room = self.object
+        placed = room.slots.exclude(session__status__in=OFF_SCHEDULE_STATUSES).count()
+        confirmed = room.published_slots.exclude(
+            session__status__in=OFF_SCHEDULE_STATUSES
+        ).count()
+        if placed or confirmed:
+            messages.warning(
+                self.request,
+                f"{room.name} is retired but still in use: {placed} session(s) "
+                f"on the grid and {confirmed} in the schedule speakers have. "
+                "They stay there until you move them and publish the schedule.",
+            )
+
+
+class RoomCreateView(RoomFormMixin, CreateView):
+    """Add a room to this edition."""
+
+    log_action = "room.created"
+
+
+class RoomUpdateView(RoomFormMixin, UpdateView):
+    """Change a room, or retire it by unticking "In use"."""
+
+    log_action = "room.updated"

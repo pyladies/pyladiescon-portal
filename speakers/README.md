@@ -1076,9 +1076,27 @@ installed; this app keeps small factory functions in `tests/speakers/factories.p
   channel a room is when the edition is online. The public API returns
   both, so the Discord bot posts a session in its room's channel by
   `discord_id`; nothing else in the portal cares.
+- Organizers manage rooms on the Rooms page (`settings/rooms/`,
+  `RoomListView`, `RoomCreateView` and `RoomUpdateView` in
+  `speakers/schedule_views.py`, `RoomForm`), so no step of accepting,
+  placing and publishing needs the admin or a superuser. Decisions:
+  a room is retired (`is_active` off), never deleted there. Retiring is
+  allowed while sessions still use the room, and warns instead of
+  refusing: the list shows two counts per room, the working grid
+  (`ScheduleSlot`) and the confirmed schedule (`PublishedSlot`), because
+  a session moved on the grid stays in its old room for speakers until
+  the next publish, and the save says how many of each are left. A link
+  typed without a scheme is saved as https. A save that changes nothing
+  writes no `room.updated` entry. Two things any organizer can now do
+  that only the admin could before: a rename reaches the public API at
+  once, without a publish (`Room` is in the cache invalidation list), and
+  a retired room drops out of the schedule payload's top-level `rooms`
+  while its published slots still name it (the widget builds its columns
+  from the slots, so it still draws the room).
 - The schedule editor (design §10) is `speakers/schedule.py` (the grid's
   layout, day tabs, bulk double-booking warnings and timezone options,
-  all in flat queries) and `speakers/schedule_views.py`: one page
+  all in flat queries) and `speakers/schedule_views.py`: besides the
+  Rooms page above, one editor page
   (`schedule/`, organizer-only, `?board=1` returns the grid-plus-sidebar partial for
   refresh) and ONE mutation endpoint, `sessions/<slug>/slot/`, where
   PATCH upserts the slot (a drag sends room and start, a resize sends

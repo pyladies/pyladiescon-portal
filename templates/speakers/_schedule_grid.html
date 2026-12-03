@@ -55,6 +55,7 @@ computed in speakers/schedule.py.
 {% endif %}
 {% if not rooms %}
     <p class="text-secondary small mt-2 mb-0">
-        {% trans "No rooms are recorded for this edition yet; only the all-rooms lane is available. Rooms are added in the admin, and for an online edition a room is usually a Discord channel." %}
+        {% trans "No rooms are recorded for this edition yet; only the all-rooms lane is available. For an online edition a room is usually a Discord channel." %}
+        <a href="{% url 'speakers:room_create' %}">{% trans "Add a room" %}</a>
     </p>
 {% endif %}

@@ -13,6 +13,10 @@ mode (spreadsheet view): header controls, day tabs, alerts, the board.
         </p>
     </div>
     <div class="d-flex align-items-center gap-2">
+        <a class="btn btn-outline-secondary btn-sm"
+           href="{% url 'speakers:room_create' %}">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i> {% trans "Add room" %}
+        </a>
         {% if wide %}
             <a class="btn btn-outline-secondary btn-sm" href="?{{ base_query }}">
                 <i class="fa-solid fa-compress" aria-hidden="true"></i> {% trans "Exit wide" %}

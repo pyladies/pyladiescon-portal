@@ -1,0 +1,107 @@
+{% extends "speakers/_organize_shell.html" %}
+{% load i18n %}
+{% comment %}
+The edition's rooms: the lanes of the schedule grid. Organizers add and
+retire them here; nothing on this page needs the admin.
+{% endcomment %}
+{% block head_title %}
+    {% trans "Rooms" %}
+{% endblock head_title %}
+{% block breadcrumb %}
+    {% trans "Rooms" as bc_section %}
+    {% include "portal/_breadcrumbs.html" with section=bc_section %}
+{% endblock breadcrumb %}
+{% block content %}
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+        <h1 class="h3 mb-0">
+            {% trans "Rooms" %}
+        </h1>
+        <div class="d-flex gap-2">
+            <a class="btn btn-sm btn-outline-secondary"
+               href="{% url 'speakers:schedule_editor' %}">
+                <i class="fa-solid fa-calendar-week" aria-hidden="true"></i> {% trans "Schedule" %}
+            </a>
+            <a class="btn btn-sm btn-primary"
+               href="{% url 'speakers:room_create' %}">
+                <i class="fa-solid fa-plus" aria-hidden="true"></i> {% trans "Add room" %}
+            </a>
+        </div>
+    </div>
+    <p class="text-secondary">
+        {% trans "Where sessions happen: each room is a column of the schedule. For an online edition a room is usually a Discord channel, so a sprint project with its own channel gets its own room." %}
+        {% trans "A room is empty when both counts are 0: the grid is what you are working on, and the confirmed schedule is what speakers were last told." %}
+    </p>
+    <div class="table-responsive">
+        <table class="table table-sm table-bordered align-middle">
+            <thead class="table-light">
+                <tr>
+                    <th>
+                        {% trans "Room" %}
+                    </th>
+                    <th>
+                        {% trans "Kind" %}
+                    </th>
+                    <th>
+                        {% trans "Link" %}
+                    </th>
+                    <th>
+                        {% trans "Discord channel id" %}
+                    </th>
+                    <th>
+                        {% trans "On the grid" %}
+                    </th>
+                    <th>
+                        {% trans "Confirmed for speakers" %}
+                    </th>
+                    <th>
+                    </th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for room in rooms %}
+                    <tr {% if not room.is_active %}class="text-secondary"{% endif %}>
+                        <td>
+                            <a href="{% url 'speakers:room_edit' room.pk %}">{{ room.name }}</a>
+                            {% if not room.is_active %}
+                                <span class="badge text-bg-secondary">{% trans "retired" %}</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {{ room.get_kind_display }}
+                        </td>
+                        <td>
+                            {% if room.url %}
+                                <a href="{{ room.url }}" rel="noopener noreferrer" target="_blank">{{ room.url|truncatechars:48 }}</a>
+                            {% else %}
+                                <span class="text-secondary">{% trans "none" %}</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if room.discord_id %}
+                                <code>{{ room.discord_id }}</code>
+                            {% else %}
+                                <span class="text-secondary">{% trans "none" %}</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {{ room.placed }}
+                        </td>
+                        <td>
+                            {{ room.confirmed }}
+                        </td>
+                        <td class="text-end">
+                            <a class="btn btn-sm btn-outline-secondary"
+                               href="{% url 'speakers:room_edit' room.pk %}">{% trans "Edit" %}</a>
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="7" class="text-secondary">
+                            {% trans "No rooms yet. Until one exists, the schedule only has the all-rooms lane." %}
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+{% endblock content %}

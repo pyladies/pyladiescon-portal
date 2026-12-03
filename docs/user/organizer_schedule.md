@@ -28,15 +28,26 @@ Each step is a short video below, all three on practice data.
 ## Before you start: rooms
 
 The grid needs rooms to place sessions in. For an online edition a room is
-usually a Discord channel; for a venue, a stage or a room. Rooms are added
-in the admin: open your account menu at the top right, choose **Admin
-Area**, then **Rooms** under **Speaker portal**, and **Add room**. Give it a
-name and the edition; pick its **Kind** (Stage, Voice, Text or Forum) and,
-for a Discord room, add the channel's address and id if you have them. Until
-a room exists, the grid only has the all-rooms lane.
+usually a Discord channel; for a venue, a stage or a room. Any organizer can
+add one: open **Rooms** in the menu on the left (or **Add room** at the top
+of the schedule) and give it a name. Pick its **Kind** (Stage, Voice, Text or
+Forum) and, for a Discord room, add the channel's address and id if you have
+them. Until a room exists, the grid only has the all-rooms lane.
 
-A room you no longer use can be marked inactive instead of deleted; it stays
-as a lane marked "retired" while anything is still placed in it.
+Sprint projects that run side by side each get their own room: add one room
+per project, named after its Discord channel, with **Save and add another**,
+then place each project in its room at the same time.
+
+The **Rooms** page shows two counts for each room: sessions **on the grid**
+(what you are working on) and sessions **confirmed for speakers** (what the
+last published schedule told them). They differ after you move a session and
+before you publish again, so a room is only empty when both are 0.
+
+A room you no longer use can be retired instead of deleted: edit it and
+untick **In use**. It stays as a lane marked "retired" while anything is
+still placed in it, and the page tells you when you retire a room that
+sessions still use. Renaming a room shows on the website straight away,
+without publishing.
 
 ## Build the grid
 
@@ -257,7 +268,7 @@ browser's copy expires.
 | What you see | What it means and what to do |
 |---|---|
 | No **Schedule** or **Publishing** in the sidebar | They are for organizers (staff or superuser), not liaisons. If the whole **Speakers** group is missing, the module is off for the edition; ask the tech lead. |
-| Only the **All rooms** lane | No room is recorded for the edition yet. Add rooms in the admin, under **Speaker portal**, **Rooms**. |
+| Only the **All rooms** lane | No room is recorded for the edition yet. Add one on the **Rooms** page, in the menu on the left. |
 | A session is not in the Unscheduled list | Only confirmed, draft and invited sessions can be placed. A proposal waiting for an answer, or a cancelled session, cannot. |
 | A drop is refused | The time is taken in that room, or the slot would cross a band that spans every room. Pick another cell, or move the other card first. |
 | "A slot runs between 1 minute and a day" | The length asked for is zero, negative or over a day. Pick a length in that range in the pencil form. |

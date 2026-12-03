@@ -252,6 +252,17 @@ urlpatterns = [
         views.ProposalDecisionView.as_view(),
         name="proposal_decide",
     ),
+    path("settings/rooms/", schedule_views.RoomListView.as_view(), name="room_list"),
+    path(
+        "settings/rooms/new/",
+        schedule_views.RoomCreateView.as_view(),
+        name="room_create",
+    ),
+    path(
+        "settings/rooms/<int:pk>/",
+        schedule_views.RoomUpdateView.as_view(),
+        name="room_edit",
+    ),
     path("settings/types/", views.ProgramTypesView.as_view(), name="program_types"),
     path(
         "settings/gates/",
