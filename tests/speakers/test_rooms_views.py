@@ -63,7 +63,7 @@ class TestAccess:
     def test_rail_and_editor_link_here(self, client, organizer, enabled):
         client.force_login(organizer)
         content = client.get(reverse("speakers:schedule_editor")).content.decode()
-        assert PAGE in content  # the rail
+        assert f'href="{PAGE}"' in content  # the rail
         assert content.count(ADD) == 2  # the toolbar and the no-rooms note
         assert "added in the admin" not in content
 
@@ -102,6 +102,13 @@ class TestListing:
         placed = {room.name: room.placed for room in response.context["rooms"]}
         # A cancelled session keeps its slot as a record; it is not placed.
         assert placed == {"main-stage": 1, "old-room": 0}
+
+    def test_listed_by_name(self, client, organizer, enabled, conference):
+        for name in ("zeta", "alpha", "mid"):
+            make_room(conference, name=name)
+        client.force_login(organizer)
+        rooms = client.get(PAGE).context["rooms"]
+        assert [room.name for room in rooms] == ["alpha", "mid", "zeta"]
 
     def test_empty(self, client, organizer, enabled):
         client.force_login(organizer)
@@ -164,6 +171,21 @@ class TestForms:
         assert response.status_code == 200
         assert "A room with this name already exists." in response.content.decode()
         assert Room.objects.filter(conference=conference).count() == 1
+
+    def test_a_case_variant_pair_can_still_be_edited(
+        self, client, organizer, enabled, conference
+    ):
+        """The admin allows "Sprint" beside "sprint"; neither is stuck."""
+        room = make_room(conference, name="Sprint")
+        make_room(conference, name="sprint")
+        client.force_login(organizer)
+        response = client.post(edit_url(room), {"name": "Sprint", "kind": "TEXT"})
+        assertRedirects(response, PAGE)
+        room.refresh_from_db()
+        assert not room.is_active
+        # Renaming onto the other one is still a clash.
+        response = client.post(edit_url(room), {"name": "SPRINT", "kind": "TEXT"})
+        assert response.status_code == 200
 
     def test_same_name_in_another_edition_is_fine(
         self, client, organizer, enabled, conference, other_edition

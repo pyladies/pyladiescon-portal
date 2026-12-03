@@ -445,11 +445,16 @@ class RoomListView(LoginRequiredMixin, SpeakerOrganizerRequiredMixin, ListView):
     context_object_name = "rooms"
 
     def get_queryset(self):
-        return Room.objects.filter(conference=self.conference).annotate(
-            placed=Count(
-                "slots",
-                filter=~Q(slots__session__status__in=OFF_SCHEDULE_STATUSES),
+        return (
+            Room.objects.filter(conference=self.conference)
+            .annotate(
+                placed=Count(
+                    "slots",
+                    filter=~Q(slots__session__status__in=OFF_SCHEDULE_STATUSES),
+                )
+                # The count groups the query, which drops the model's ordering.
             )
+            .order_by("name")
         )
 
     def get_context_data(self, **kwargs):
@@ -501,8 +506,12 @@ class RoomFormMixin(LoginRequiredMixin, SpeakerOrganizerRequiredMixin):
 
 
 class RoomCreateView(RoomFormMixin, CreateView):
+    """Add a room to this edition."""
+
     log_action = "room.created"
 
 
 class RoomUpdateView(RoomFormMixin, UpdateView):
+    """Change a room, or retire it by unticking "In use"."""
+
     log_action = "room.updated"

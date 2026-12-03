@@ -515,8 +515,12 @@ class RoomForm(forms.ModelForm):
 
         The model's unique constraint spans ``conference``, which is not a
         form field, so Django's constraint validation skips it here. Case
-        is ignored: two lanes that differ by a capital are one mistake."""
-        name = self.cleaned_data["name"].strip()
+        is ignored: two lanes that differ by a capital are one mistake. A
+        room keeping its name is never a clash, so a pair the admin let
+        through can still be edited and retired."""
+        name = self.cleaned_data["name"]
+        if "name" not in self.changed_data:
+            return name
         clash = Room.objects.filter(
             conference=self.conference, name__iexact=name
         ).exclude(pk=self.instance.pk)
