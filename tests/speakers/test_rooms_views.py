@@ -97,20 +97,26 @@ class TestListing:
         )
         make_room(conference, name="old-room", is_active=False)
         make_slot(make_session(conference, status=SessionStatus.CONFIRMED), room=stage)
+        cancelled = make_session(conference, status=SessionStatus.CANCELLED)
         make_slot(
-            make_session(conference, status=SessionStatus.CANCELLED),
+            cancelled,
             room=stage,
             start_utc=datetime(2026, 12, 6, 14, 0, tzinfo=timezone.utc),
         )
+        make_published_slot(cancelled)
         client.force_login(organizer)
         response = client.get(PAGE)
         content = response.content.decode()
         assert "main-stage" in content and "123456" in content
         assert "https://discord.com/channels/1/2" in content
         assert "retired" in content
-        placed = {room.name: room.placed for room in response.context["rooms"]}
-        # A cancelled session keeps its slot as a record; it is not placed.
-        assert placed == {"main-stage": 1, "old-room": 0}
+        counts = {
+            room.name: (room.placed, room.confirmed)
+            for room in response.context["rooms"]
+        }
+        # A cancelled session keeps both its slots as a record; it counts
+        # in neither column.
+        assert counts == {"main-stage": (1, 0), "old-room": (0, 0)}
 
     def test_counts_what_speakers_were_told_apart_from_the_grid(
         self, client, organizer, enabled, conference
@@ -293,6 +299,20 @@ class TestForms:
         assert set(entry.data["changed"]) == {"kind", "is_active"}
         content = response.content.decode()
         assert "retired" in content and "still in use" not in content
+
+    def test_a_cancelled_session_does_not_keep_a_room_in_use(
+        self, client, organizer, enabled, conference
+    ):
+        room = make_room(conference, name="stage")
+        cancelled = make_session(conference, status=SessionStatus.CANCELLED)
+        make_slot(cancelled, room=room)
+        make_published_slot(cancelled)
+        client.force_login(organizer)
+        response = client.post(
+            edit_url(room), {"name": "stage", "kind": "STAGE"}, follow=True
+        )
+        content = response.content.decode()
+        assert "Saved stage." in content and "still in use" not in content
 
     def test_retiring_a_room_still_in_use_says_so(
         self, client, organizer, enabled, conference
