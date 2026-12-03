@@ -439,6 +439,10 @@ class RoomListView(LoginRequiredMixin, SpeakerOrganizerRequiredMixin, ListView):
 
     Organizers add a room here instead of in the admin, so whoever accepts
     a sprint project can give it a lane without being a superuser.
+
+    Two counts, because the grid and what speakers were told can differ
+    until the next publish: a room with nothing on the grid may still hold
+    a session in the confirmed schedule.
     """
 
     template_name = "speakers/rooms.html"
@@ -447,13 +451,22 @@ class RoomListView(LoginRequiredMixin, SpeakerOrganizerRequiredMixin, ListView):
     def get_queryset(self):
         return (
             Room.objects.filter(conference=self.conference)
+            # Two reverse joins multiply each other's rows, hence distinct.
             .annotate(
                 placed=Count(
                     "slots",
                     filter=~Q(slots__session__status__in=OFF_SCHEDULE_STATUSES),
-                )
-                # The count groups the query, which drops the model's ordering.
+                    distinct=True,
+                ),
+                confirmed=Count(
+                    "published_slots",
+                    filter=~Q(
+                        published_slots__session__status__in=OFF_SCHEDULE_STATUSES
+                    ),
+                    distinct=True,
+                ),
             )
+            # The counts group the query, which drops the model's ordering.
             .order_by("name")
         )
 
@@ -491,18 +504,40 @@ class RoomFormMixin(LoginRequiredMixin, SpeakerOrganizerRequiredMixin):
         return reverse("speakers:room_list")
 
     def form_valid(self, form):
+        """Save, log what changed, and say so when a retired room is still
+        in use. A save that changed nothing writes no log entry."""
         with transaction.atomic():
             response = super().form_valid(form)
-            ActivityLog.record(
-                self.conference,
-                self.log_action,
-                target=self.object,
-                actor=self.request.user,
-                message=self.object.name,
-                changed=form.changed_data,
-            )
+            if form.changed_data:
+                ActivityLog.record(
+                    self.conference,
+                    self.log_action,
+                    target=self.object,
+                    actor=self.request.user,
+                    message=self.object.name,
+                    changed=form.changed_data,
+                )
         messages.success(self.request, f"Saved {self.object.name}.")
+        if "is_active" in form.changed_data and not self.object.is_active:
+            self.warn_still_in_use()
         return response
+
+    def warn_still_in_use(self):
+        """Retiring is allowed with sessions still in the room; the
+        organizer is told what is left there, on the grid and in the
+        schedule speakers have."""
+        room = self.object
+        placed = room.slots.exclude(session__status__in=OFF_SCHEDULE_STATUSES).count()
+        confirmed = room.published_slots.exclude(
+            session__status__in=OFF_SCHEDULE_STATUSES
+        ).count()
+        if placed or confirmed:
+            messages.warning(
+                self.request,
+                f"{room.name} is retired but still in use: {placed} session(s) "
+                f"on the grid and {confirmed} in the schedule speakers have. "
+                "They stay there until you move them and publish the schedule.",
+            )
 
 
 class RoomCreateView(RoomFormMixin, CreateView):

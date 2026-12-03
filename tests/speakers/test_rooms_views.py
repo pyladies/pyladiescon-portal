@@ -13,7 +13,13 @@ from portal.models import Conference
 from speakers.constants import RoomKind, SessionStatus
 from speakers.models import ActivityLog, Room
 
-from .factories import make_room, make_session, make_settings, make_slot
+from .factories import (
+    make_published_slot,
+    make_room,
+    make_session,
+    make_settings,
+    make_slot,
+)
 
 PAGE = reverse("speakers:room_list")
 ADD = reverse("speakers:room_create")
@@ -56,9 +62,12 @@ class TestAccess:
     ):
         assert not organizer.has_perm("speakers.add_room")
         client.force_login(organizer)
-        response = client.post(ADD, {"name": "sprint-django", "kind": "TEXT"})
+        response = client.post(
+            ADD, {"name": "sprint-django", "kind": "TEXT", "is_active": "on"}
+        )
         assertRedirects(response, PAGE)
-        assert Room.objects.filter(conference=conference, name="sprint-django").exists()
+        room = Room.objects.get(conference=conference, name="sprint-django")
+        assert room.is_active  # a room the schedule can use, not a retired one
 
     def test_rail_and_editor_link_here(self, client, organizer, enabled):
         client.force_login(organizer)
@@ -102,6 +111,35 @@ class TestListing:
         placed = {room.name: room.placed for room in response.context["rooms"]}
         # A cancelled session keeps its slot as a record; it is not placed.
         assert placed == {"main-stage": 1, "old-room": 0}
+
+    def test_counts_what_speakers_were_told_apart_from_the_grid(
+        self, client, organizer, enabled, conference
+    ):
+        """A session published in one room and since moved on the grid:
+        the old room is empty on the grid and still in speakers' schedule."""
+        stage, other = make_room(conference, name="stage"), make_room(
+            conference, name="other"
+        )
+        moved = make_session(conference, status=SessionStatus.CONFIRMED)
+        slot = make_slot(moved, room=stage)
+        make_published_slot(moved)
+        slot.room = other
+        slot.save()
+        # Two more in "other", so a join that multiplied rows would show.
+        for hour in (16, 18):
+            session = make_session(conference, status=SessionStatus.CONFIRMED)
+            make_slot(
+                session,
+                room=other,
+                start_utc=datetime(2026, 12, 5, hour, 0, tzinfo=timezone.utc),
+            )
+            make_published_slot(session)
+        client.force_login(organizer)
+        rooms = client.get(PAGE).context["rooms"]
+        assert {r.name: (r.placed, r.confirmed) for r in rooms} == {
+            "stage": (0, 1),
+            "other": (3, 2),
+        }
 
     def test_listed_by_name(self, client, organizer, enabled, conference):
         for name in ("zeta", "alpha", "mid"):
@@ -157,10 +195,11 @@ class TestForms:
     def test_save_and_add_another(self, client, organizer, enabled, conference):
         client.force_login(organizer)
         response = client.post(
-            ADD, {"name": "sprint-a", "kind": "TEXT", "add_another": "1"}
+            ADD,
+            {"name": "sprint-a", "kind": "TEXT", "is_active": "on", "add_another": "1"},
         )
         assertRedirects(response, ADD)
-        assert Room.objects.filter(conference=conference, name="sprint-a").exists()
+        assert Room.objects.get(conference=conference, name="sprint-a").is_active
 
     def test_duplicate_name_is_refused_whatever_the_case(
         self, client, organizer, enabled, conference
@@ -179,21 +218,58 @@ class TestForms:
         room = make_room(conference, name="Sprint")
         make_room(conference, name="sprint")
         client.force_login(organizer)
-        response = client.post(edit_url(room), {"name": "Sprint", "kind": "TEXT"})
+        response = client.post(
+            edit_url(room), {"name": "Sprint", "kind": "TEXT", "is_active": "on"}
+        )
         assertRedirects(response, PAGE)
         room.refresh_from_db()
-        assert not room.is_active
+        assert room.kind == RoomKind.TEXT and room.is_active
         # Renaming onto the other one is still a clash.
-        response = client.post(edit_url(room), {"name": "SPRINT", "kind": "TEXT"})
+        response = client.post(
+            edit_url(room), {"name": "SPRINT", "kind": "TEXT", "is_active": "on"}
+        )
         assert response.status_code == 200
+        assert "A room with this name already exists." in response.content.decode()
+        room.refresh_from_db()
+        assert room.name == "Sprint"
 
     def test_same_name_in_another_edition_is_fine(
         self, client, organizer, enabled, conference, other_edition
     ):
         make_room(other_edition, name="main-stage")
         client.force_login(organizer)
-        response = client.post(ADD, {"name": "main-stage", "kind": "STAGE"})
+        response = client.post(
+            ADD, {"name": "main-stage", "kind": "STAGE", "is_active": "on"}
+        )
         assertRedirects(response, PAGE)
+        assert Room.objects.get(conference=conference, name="main-stage").is_active
+
+    def test_link_without_a_scheme_is_https(
+        self, client, organizer, enabled, conference
+    ):
+        client.force_login(organizer)
+        client.post(
+            ADD,
+            {
+                "name": "sprint-c",
+                "kind": "TEXT",
+                "url": "discord.com/channels/1/2",
+                "is_active": "on",
+            },
+        )
+        room = Room.objects.get(conference=conference, name="sprint-c")
+        assert room.url == "https://discord.com/channels/1/2"
+
+    def test_saving_without_a_change_logs_nothing(
+        self, client, organizer, enabled, conference
+    ):
+        room = make_room(conference, name="sprint-a")
+        client.force_login(organizer)
+        response = client.post(
+            edit_url(room), {"name": "sprint-a", "kind": "STAGE", "is_active": "on"}
+        )
+        assertRedirects(response, PAGE)
+        assert not ActivityLog.objects.filter(action="room.updated").exists()
 
     def test_discord_id_must_be_numeric(self, client, organizer, enabled, conference):
         client.force_login(organizer)
@@ -215,4 +291,22 @@ class TestForms:
         assert room.kind == RoomKind.VOICE and not room.is_active
         entry = ActivityLog.objects.get(action="room.updated")
         assert set(entry.data["changed"]) == {"kind", "is_active"}
-        assert "retired" in response.content.decode()
+        content = response.content.decode()
+        assert "retired" in content and "still in use" not in content
+
+    def test_retiring_a_room_still_in_use_says_so(
+        self, client, organizer, enabled, conference
+    ):
+        room = make_room(conference, name="stage")
+        session = make_session(conference, status=SessionStatus.CONFIRMED)
+        make_slot(session, room=room)
+        make_published_slot(session)
+        client.force_login(organizer)
+        response = client.post(
+            edit_url(room), {"name": "stage", "kind": "STAGE"}, follow=True
+        )
+        room.refresh_from_db()
+        assert not room.is_active  # warned, not refused
+        content = response.content.decode()
+        assert "stage is retired but still in use" in content
+        assert "1 session(s) on the grid and 1 in the schedule speakers have" in content

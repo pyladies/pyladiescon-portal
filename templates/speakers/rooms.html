@@ -29,6 +29,7 @@ retire them here; nothing on this page needs the admin.
     </div>
     <p class="text-secondary">
         {% trans "Where sessions happen: each room is a column of the schedule. For an online edition a room is usually a Discord channel, so a sprint project with its own channel gets its own room." %}
+        {% trans "A room is free to retire when both counts are 0: the grid is what you are working on, and the confirmed schedule is what speakers were last told." %}
     </p>
     <div class="table-responsive">
         <table class="table table-sm table-bordered align-middle">
@@ -47,7 +48,10 @@ retire them here; nothing on this page needs the admin.
                         {% trans "Discord channel id" %}
                     </th>
                     <th>
-                        {% trans "Sessions placed" %}
+                        {% trans "On the grid" %}
+                    </th>
+                    <th>
+                        {% trans "Confirmed for speakers" %}
                     </th>
                     <th>
                     </th>
@@ -82,6 +86,9 @@ retire them here; nothing on this page needs the admin.
                         <td>
                             {{ room.placed }}
                         </td>
+                        <td>
+                            {{ room.confirmed }}
+                        </td>
                         <td class="text-end">
                             <a class="btn btn-sm btn-outline-secondary"
                                href="{% url 'speakers:room_edit' room.pk %}">{% trans "Edit" %}</a>
@@ -89,7 +96,7 @@ retire them here; nothing on this page needs the admin.
                     </tr>
                 {% empty %}
                     <tr>
-                        <td colspan="6" class="text-secondary">
+                        <td colspan="7" class="text-secondary">
                             {% trans "No rooms yet. Until one exists, the schedule only has the all-rooms lane." %}
                         </td>
                     </tr>

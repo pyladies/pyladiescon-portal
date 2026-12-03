@@ -36,12 +36,18 @@ them. Until a room exists, the grid only has the all-rooms lane.
 
 Sprint projects that run side by side each get their own room: add one room
 per project, named after its Discord channel, with **Save and add another**,
-then place each project in its room at the same time. The **Rooms** page
-shows how many sessions sit in each room, so an empty one is easy to spot.
+then place each project in its room at the same time.
+
+The **Rooms** page shows two counts for each room: sessions **on the grid**
+(what you are working on) and sessions **confirmed for speakers** (what the
+last published schedule told them). They differ after you move a session and
+before you publish again, so a room is only empty when both are 0.
 
 A room you no longer use can be retired instead of deleted: edit it and
 untick **In use**. It stays as a lane marked "retired" while anything is
-still placed in it.
+still placed in it, and the page tells you when you retire a room that
+sessions still use. Renaming a room shows on the website straight away,
+without publishing.
 
 ## Build the grid
 

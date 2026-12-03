@@ -5,6 +5,7 @@ from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.validators import UnicodeUsernameValidator
 from django.core.exceptions import ValidationError
+from django.db import models
 from django.db.models import Q
 from django.utils.text import slugify
 from text_unidecode import unidecode
@@ -485,12 +486,21 @@ def _unique_code(form, model, noun):
     return code
 
 
+def _https_links(field, **kwargs):
+    """Build a model form field, reading a link typed without a scheme as
+    https (Django's default until 6.0 is http, with a warning)."""
+    if isinstance(field, models.URLField):
+        kwargs["assume_scheme"] = "https"
+    return field.formfield(**kwargs)
+
+
 class RoomForm(forms.ModelForm):
     """A room the schedule can place sessions in (the Rooms page)."""
 
     class Meta:
         model = Room
         fields = ["name", "kind", "url", "discord_id", "is_active"]
+        formfield_callback = _https_links
         labels = {
             "url": "Link",
             "discord_id": "Discord channel id",
@@ -498,7 +508,7 @@ class RoomForm(forms.ModelForm):
         }
         help_texts = {
             "name": "What the schedule calls it, for example the Discord "
-            "channel's name.",
+            "channel's name. A new name shows on the website straight away.",
             "url": "Where people go to join: for a Discord room, the channel's "
             "address.",
             "is_active": "Untick to retire the room. Nothing new can be placed "
