@@ -284,6 +284,39 @@ class TestDescription:
         assert text.count("Details:") == 1
         assert f"Details: https://2026.example.org/session/{shown.slug}/" in text
 
+    def test_a_cancelled_program_item_is_not_linked(self, client, enabled, conference):
+        """A program item is public without an organizer's tick, so only
+        its being cancelled keeps the link off."""
+        enabled.session_page_url = "https://2026.example.org/session/{slug}/"
+        enabled.save()
+        ada = make_presenter(conference, display_name="Ada Lovelace")
+        opening = make_session(conference, title="Opening", kind="OPENING")
+        add_presenter(opening, ada, confirmed=True, role="HOST")
+        make_slot(opening, start_utc=T0)
+        make_published_slot(opening)
+        url = reverse("speakers:presenter_feed", args=[presenter_feed_token(ada)])
+        assert "Details:" in unfolded(client.get(url))
+        opening.cancel()
+        text = unfolded(client.get(url))
+        assert "STATUS:CANCELLED" in text
+        assert "Details:" not in text
+
+    def test_nothing_is_linked_while_the_program_is_internal(
+        self, client, enabled, conference
+    ):
+        ada = make_presenter(conference, display_name="Ada Lovelace")
+        public_session(conference, title="Ready early", presenter=ada)
+        enabled.session_page_url = "https://2026.example.org/session/{slug}/"
+        enabled.program_visibility = ProgramVisibility.INTERNAL
+        enabled.save()
+        text = unfolded(
+            client.get(
+                reverse("speakers:presenter_feed", args=[presenter_feed_token(ada)])
+            )
+        )
+        assert "Ready early" in text
+        assert "Details:" not in text
+
     @pytest.mark.parametrize(
         "value",
         [
@@ -302,6 +335,8 @@ class TestDescription:
         assert "\\nRoom: Main Stage\r\n" in unfolded(client.get(FEED))
 
     def test_presenters_cost_no_query_per_session(self, client, enabled, conference):
+        enabled.session_page_url = "https://2026.example.org/session/{slug}/"
+        enabled.save()
         public_session(conference, room=make_room(conference))
         with CaptureQueriesContext(connection) as one:
             client.get(FEED)

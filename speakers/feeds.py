@@ -116,7 +116,7 @@ def event_description(row):
 
     The website only has a page for a session of the public program, so
     a presenter's own feed links nothing for a session that is not public
-    yet or was cancelled.
+    yet or was cancelled, and neither does a previewed feed.
     """
     session = row.session
     heading = row.conference.name

@@ -106,9 +106,13 @@ def public_program(conference, preview=None):
 
 
 def is_public_session(session, settings):
-    """Whether one loaded session is in the public program: what
-    ``public_program`` filters on, without a preview and without a query,
-    for code that already holds the session and its edition's settings."""
+    """Whether one loaded session is in the public program, without a
+    query, for code that already holds the session and ``settings``.
+
+    The session must be on the published schedule of the settings' own
+    edition: those two conditions of ``public_program`` are the caller's,
+    and the rest are checked here. A preview does not count, since the
+    website shows a previewed session only in a preview build."""
     return (
         settings.program_visibility == ProgramVisibility.PUBLISHED
         and session.status != SessionStatus.CANCELLED
