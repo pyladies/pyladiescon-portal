@@ -16,10 +16,16 @@ switches until it is regenerated or the program goes public.
 """
 
 from django.core import signing
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 
 from .constants import ProgramVisibility, SessionStatus
-from .models import Presenter, Session, SpeakerSettings, new_preview_key
+from .models import (
+    Presenter,
+    Session,
+    SessionPresenter,
+    SpeakerSettings,
+    new_preview_key,
+)
 
 PREVIEW_SALT = "speakers.program-preview"
 
@@ -97,6 +103,34 @@ def public_program(conference, preview=None):
     if not previewing:
         sessions = sessions.filter(Q(is_public=True) | Q(kind__is_content=False))
     return sessions
+
+
+def is_public_session(session, settings):
+    """Whether one loaded session is in the public program, without a
+    query, for code that already holds the session and ``settings``.
+
+    The session must be on the published schedule of the settings' own
+    edition: those two conditions of ``public_program`` are the caller's,
+    and the rest are checked here. A preview does not count, since the
+    website shows a previewed session only in a preview build."""
+    return (
+        settings.program_visibility == ProgramVisibility.PUBLISHED
+        and session.status != SessionStatus.CANCELLED
+        and (session.is_public or not session.kind.is_content)
+    )
+
+
+def confirmed_links(lookup="session_presenters"):
+    """A prefetch of each session's confirmed presenters, in billing order,
+    as ``session.public_links``. ``lookup`` is the path to the links from
+    the queryset it is applied to."""
+    return Prefetch(
+        lookup,
+        queryset=SessionPresenter.objects.filter(confirmed_at__isnull=False)
+        .select_related("presenter", "role")
+        .order_by("role__sort_order", "presenter__display_name"),
+        to_attr="public_links",
+    )
 
 
 def public_presenters(conference, preview=None):

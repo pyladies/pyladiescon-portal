@@ -1289,7 +1289,23 @@ installed; this app keeps small factory functions in `tests/speakers/factories.p
   next publish removes the row; `?sessions=` narrows it to one session
   for the speaker page's per-session link). Every link subscribes; there
   are no static downloads, because a downloaded copy is stale the moment
-  a publish moves anything. UIDs are stable per session and edition;
+  a publish moves anything. Each event's SUMMARY is the session's title
+  alone; its DESCRIPTION (`feeds.event_description`) opens with the
+  edition's name, and the session's kind when it is a content session,
+  so a subscriber can tell whose event it is among everything else in
+  their calendar, then names the confirmed presenters, the room with
+  its link (the Discord channel, for an online edition), the YouTube
+  link once there is one, the session's page on the conference website,
+  and the summary as typed. The page link needs two things. The
+  edition's `SpeakerSettings.session_page_url` must give the address: a
+  template with `{slug}`, set in the admin, blank by default. It is a
+  setting of its own because the allowed origins can be several,
+  preview builds included, and carry no page path. And the session must
+  be in the public program (`public.is_public_session`), because the
+  website has no page for a presenter's unpublished or cancelled
+  session, nor for a previewed one. A description
+  change alone does not bump SEQUENCE. UIDs are stable per session and
+  edition;
   SEQUENCE is `PublishedSlot.ics_sequence`, bumped only by a publish;
   responses carry Cache-Control max-age=300, `private` on the personal
   feed. The feeds always serve the ACTIVE edition: once the next one is

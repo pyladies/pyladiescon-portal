@@ -238,7 +238,14 @@ browser's copy expires.
   cancelled one is carried as cancelled. It accepts `?sessions=a,b,c` for a
   selection, and `?kind=` and `?room=` filters. Each session also has its own
   feed, and each speaker a private one that includes their unpublished
-  sessions.
+  sessions. An event's title is the session's title; its description names
+  the edition, the presenters, the room with its link, the YouTube link once
+  there is one, and the session's summary. It also links to the session's
+  page on the conference website once an admin fills in "Session page on the
+  website" in the speaker settings, for example
+  `https://2026.conference.pyladies.com/session/{slug}/`. A speaker's private
+  feed leaves that link out for a session that is not public yet or was
+  cancelled, since the website has no page for it.
 - **JSON.** Sessions, speakers and the schedule by day, for anyone building
   their own page. Empty while the program is internal, unless the preview
   token is added.

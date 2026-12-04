@@ -4,6 +4,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from portal.models import Conference
@@ -44,11 +47,13 @@ def organizer(db):
     )
 
 
-def public_session(conference, title="Public panel", presenter=None, room=None):
+def public_session(
+    conference, title="Public panel", presenter=None, room=None, start=T0
+):
     session = make_session(conference, title=title, kind="PANEL")
     add_presenter(session, presenter or make_presenter(conference), confirmed=True)
     session.confirm()
-    make_slot(session, room=room, start_utc=T0)
+    make_slot(session, room=room, start_utc=start)
     make_published_slot(session)
     session.schedule()
     session.publish()
@@ -183,6 +188,196 @@ class TestPublicFeed:
 
     def test_module_off_is_404(self, client):
         assert client.get(FEED).status_code == 404
+
+
+def unfolded(response):
+    """A feed's text with its folded lines joined back together."""
+    return response.content.decode().replace("\r\n ", "")
+
+
+@pytest.mark.django_db
+class TestDescription:
+    def test_a_session_says_whose_event_it_is_and_what_it_is_about(
+        self, client, enabled, conference
+    ):
+        room = make_room(
+            conference, name="Workshop 1", url="https://discord.example/channels/1/2"
+        )
+        ada = make_presenter(conference, display_name="Ada Lovelace")
+        session = public_session(
+            conference, title="Typed Python", presenter=ada, room=room
+        )
+        add_presenter(
+            session, make_presenter(conference, display_name="Not yet"), role="PANELIST"
+        )
+        session.summary_md = "Learn types, step by step.\r\n\r\nBring a laptop."
+        session.youtube_url = "https://youtube.com/watch?v=x"
+        session.save()
+        enabled.session_page_url = "https://2026.example.org/session/{slug}/"
+        enabled.save()
+        text = unfolded(client.get(FEED))
+        assert (
+            f"DESCRIPTION:{conference.name}: Panel\\n"
+            "Presented by: Ada Lovelace\\n"
+            "Room: Workshop 1 (https://discord.example/channels/1/2)\\n"
+            "YouTube: https://youtube.com/watch?v=x\\n"
+            f"Details: https://2026.example.org/session/{session.slug}/\\n"
+            "\\n"
+            "Learn types\\, step by step.\\n\\nBring a laptop.\r\n"
+        ) in text
+        # The edition is named in the description only.
+        assert "SUMMARY:Typed Python\r\n" in text
+        assert "Not yet" not in text
+
+    def test_a_program_item_carries_the_edition_alone(
+        self, client, enabled, conference
+    ):
+        """A break has no presenters, no summary and maybe no room."""
+        pause = make_session(conference, title="Break", kind="BREAK")
+        make_slot(pause, start_utc=T0)
+        make_published_slot(pause)
+        text = unfolded(client.get(FEED))
+        assert f"DESCRIPTION:{conference.name}\r\n" in text
+
+    def test_the_session_page_is_linked_once_the_edition_says_where(
+        self, client, enabled, conference
+    ):
+        session = public_session(conference, title="Typed Python")
+        assert "Details:" not in unfolded(client.get(FEED))
+        enabled.session_page_url = "https://2026.example.org/session/{slug}/"
+        enabled.full_clean()
+        enabled.save()
+        assert (
+            f"\\nDetails: https://2026.example.org/session/{session.slug}/\r\n"
+            in unfolded(client.get(FEED))
+        )
+
+    def test_a_session_the_website_has_no_page_for_is_not_linked(
+        self, client, enabled, conference
+    ):
+        """A presenter's own feed carries sessions that are not public yet
+        and cancelled ones; the website builds no page for either."""
+        enabled.session_page_url = "https://2026.example.org/session/{slug}/"
+        enabled.save()
+        ada = make_presenter(conference, display_name="Ada Lovelace")
+        hidden = make_session(conference, title="Not public yet", kind="PANEL")
+        add_presenter(hidden, ada, confirmed=True)
+        hidden.confirm()
+        make_slot(hidden, start_utc=T0)
+        make_published_slot(hidden)
+        called_off = public_session(
+            conference,
+            title="Called off",
+            presenter=ada,
+            start=T0 + timedelta(hours=2),
+        )
+        called_off.cancel()
+        shown = public_session(
+            conference, title="Shown", presenter=ada, start=T0 + timedelta(hours=4)
+        )
+        text = unfolded(
+            client.get(
+                reverse("speakers:presenter_feed", args=[presenter_feed_token(ada)])
+            )
+        )
+        assert "Not public yet" in text and "Called off" in text
+        assert text.count("Details:") == 1
+        assert f"Details: https://2026.example.org/session/{shown.slug}/" in text
+
+    def test_a_cancelled_program_item_is_not_linked(self, client, enabled, conference):
+        """A program item is public without an organizer's tick, so only
+        its being cancelled keeps the link off."""
+        enabled.session_page_url = "https://2026.example.org/session/{slug}/"
+        enabled.save()
+        ada = make_presenter(conference, display_name="Ada Lovelace")
+        opening = make_session(conference, title="Opening", kind="OPENING")
+        add_presenter(opening, ada, confirmed=True, role="HOST")
+        make_slot(opening, start_utc=T0)
+        make_published_slot(opening)
+        url = reverse("speakers:presenter_feed", args=[presenter_feed_token(ada)])
+        assert "Details:" in unfolded(client.get(url))
+        opening.cancel()
+        text = unfolded(client.get(url))
+        assert "STATUS:CANCELLED" in text
+        assert "Details:" not in text
+
+    def test_nothing_is_linked_while_the_program_is_internal(
+        self, client, enabled, conference
+    ):
+        ada = make_presenter(conference, display_name="Ada Lovelace")
+        public_session(conference, title="Ready early", presenter=ada)
+        enabled.session_page_url = "https://2026.example.org/session/{slug}/"
+        enabled.program_visibility = ProgramVisibility.INTERNAL
+        enabled.save()
+        text = unfolded(
+            client.get(
+                reverse("speakers:presenter_feed", args=[presenter_feed_token(ada)])
+            )
+        )
+        assert "Ready early" in text
+        assert "Details:" not in text
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "https://2026.example.org/session/",
+            "2026.example.org/session/{slug}/",
+            "https://exa mple.org/{slug}/",
+            "https://2026.example.org/{slug}/{id}/",
+            "https://2026.example.org/session/{slug}}/",
+        ],
+    )
+    def test_the_session_page_address_needs_a_scheme_and_the_slug(self, enabled, value):
+        enabled.session_page_url = value
+        with pytest.raises(ValidationError):
+            enabled.full_clean()
+
+    def test_a_room_without_a_link_is_named(self, client, enabled, conference):
+        public_session(conference, room=make_room(conference, name="Main Stage"))
+        assert "\\nRoom: Main Stage\r\n" in unfolded(client.get(FEED))
+
+    def test_presenters_cost_no_query_per_session(self, client, enabled, conference):
+        enabled.session_page_url = "https://2026.example.org/session/{slug}/"
+        enabled.save()
+        public_session(conference, room=make_room(conference))
+        with CaptureQueriesContext(connection) as one:
+            client.get(FEED)
+        for _ in range(3):
+            public_session(conference, room=make_room(conference))
+        with CaptureQueriesContext(connection) as four:
+            client.get(FEED)
+        assert len(four) == len(one)
+
+    def test_the_personal_feed_describes_events_too(self, client, enabled, conference):
+        ada = make_presenter(conference, display_name="Ada Lovelace")
+        public_session(conference, presenter=ada)
+        response = client.get(
+            reverse("speakers:presenter_feed", args=[presenter_feed_token(ada)])
+        )
+        assert "Presented by: Ada Lovelace" in unfolded(response)
+
+    def test_the_personal_feed_costs_no_query_per_session(
+        self, client, enabled, conference
+    ):
+        enabled.session_page_url = "https://2026.example.org/session/{slug}/"
+        enabled.save()
+        ada = make_presenter(conference, display_name="Ada Lovelace")
+        url = reverse("speakers:presenter_feed", args=[presenter_feed_token(ada)])
+        public_session(conference, presenter=ada, room=make_room(conference))
+        with CaptureQueriesContext(connection) as one:
+            client.get(url)
+        for hour in range(2, 8, 2):
+            session = public_session(
+                conference,
+                presenter=ada,
+                room=make_room(conference),
+                start=T0 + timedelta(hours=hour),
+            )
+            add_presenter(session, make_presenter(conference), confirmed=True)
+        with CaptureQueriesContext(connection) as four:
+            response = client.get(url)
+        assert unfolded(response).count("BEGIN:VEVENT") == 4
+        assert len(four) == len(one)
 
 
 @pytest.mark.django_db
