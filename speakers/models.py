@@ -152,6 +152,15 @@ def new_preview_key():
     return secrets.token_urlsafe(16)
 
 
+def validate_session_page_url(value):
+    """A web address with ``{slug}`` where a session's slug goes."""
+    if not value.startswith(("https://", "http://")) or "{slug}" not in value:
+        raise ValidationError(
+            "A web address with {slug} where the session's slug goes, for "
+            "example https://2026.conference.pyladies.com/session/{slug}/."
+        )
+
+
 class SpeakerSettings(TimestampedModel):
     """Per-edition configuration for the speaker module.
 
@@ -277,6 +286,17 @@ class SpeakerSettings(TimestampedModel):
         help_text="The master switch (design §11.5): while internal, the "
         "public program is empty and the website shows it as coming soon.",
     )
+    session_page_url = models.CharField(
+        "session page on the website",
+        max_length=200,
+        blank=True,
+        db_default="",
+        validators=[validate_session_page_url],
+        help_text="The address of a session's page on the conference website, "
+        "with {slug} where the session's slug goes, for example "
+        "https://2026.conference.pyladies.com/session/{slug}/. Calendar "
+        "events link to it. Blank: no link.",
+    )
     # Not a secret: preview links are signed with SECRET_KEY, and this only
     # names the current generation of them, so changing it revokes every
     # link handed out before.
@@ -291,6 +311,11 @@ class SpeakerSettings(TimestampedModel):
     @property
     def tzinfo(self):
         return zoneinfo.ZoneInfo(self.conference_timezone)
+
+    def session_page(self, session):
+        """The session's page on the conference website, or "" when the
+        edition has not said where its website keeps them."""
+        return self.session_page_url.replace("{slug}", session.slug)
 
     @property
     def api_origins(self):

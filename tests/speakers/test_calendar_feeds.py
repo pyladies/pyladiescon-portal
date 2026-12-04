@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -210,12 +211,15 @@ class TestDescription:
         session.summary_md = "Learn types, step by step.\r\n\r\nBring a laptop."
         session.youtube_url = "https://youtube.com/watch?v=x"
         session.save()
+        enabled.session_page_url = "https://2026.example.org/session/{slug}/"
+        enabled.save()
         text = unfolded(client.get(FEED))
         assert (
             f"DESCRIPTION:{conference.name}: Panel\\n"
             "Presented by: Ada Lovelace\\n"
             "Room: Workshop 1 (https://discord.example/channels/1/2)\\n"
             "YouTube: https://youtube.com/watch?v=x\\n"
+            f"Details: https://2026.example.org/session/{session.slug}/\\n"
             "\\n"
             "Learn types\\, step by step.\\n\\nBring a laptop.\r\n"
         ) in text
@@ -232,6 +236,28 @@ class TestDescription:
         make_published_slot(pause)
         text = unfolded(client.get(FEED))
         assert f"DESCRIPTION:{conference.name}\r\n" in text
+
+    def test_the_session_page_is_linked_once_the_edition_says_where(
+        self, client, enabled, conference
+    ):
+        session = public_session(conference, title="Typed Python")
+        assert "Details:" not in unfolded(client.get(FEED))
+        enabled.session_page_url = "https://2026.example.org/session/{slug}/"
+        enabled.full_clean()
+        enabled.save()
+        assert (
+            f"\\nDetails: https://2026.example.org/session/{session.slug}/\r\n"
+            in unfolded(client.get(FEED))
+        )
+
+    @pytest.mark.parametrize(
+        "value",
+        ["https://2026.example.org/session/", "2026.example.org/session/{slug}/"],
+    )
+    def test_the_session_page_address_needs_a_scheme_and_the_slug(self, enabled, value):
+        enabled.session_page_url = value
+        with pytest.raises(ValidationError):
+            enabled.full_clean()
 
     def test_a_room_without_a_link_is_named(self, client, enabled, conference):
         public_session(conference, room=make_room(conference, name="Main Stage"))

@@ -1295,7 +1295,11 @@ installed; this app keeps small factory functions in `tests/speakers/factories.p
   so a subscriber can tell whose event it is among everything else in
   their calendar, then names the confirmed presenters, the room with
   its link (the Discord channel, for an online edition), the YouTube
-  link once there is one, and the summary as typed. A description
+  link once there is one, the session's page on the conference website
+  once the edition's `SpeakerSettings.session_page_url` gives its
+  address (a template with `{slug}`, set in the admin, blank by
+  default; the portal knows the website's address no other way), and
+  the summary as typed. A description
   change alone does not bump SEQUENCE. UIDs are stable per session and
   edition;
   SEQUENCE is `PublishedSlot.ics_sequence`, bumped only by a publish;

@@ -110,8 +110,9 @@ def event_description(row):
     It opens with the edition's name, because a subscriber's calendar
     mixes these events with everything else in their life and the title
     is the session's own, left as it is. Then who presents it, where it
-    happens, with the links to get there, and the session's summary as
-    its author typed it.
+    happens, with the links to get there, the session's page on the
+    conference website when the edition's settings give its address, and
+    the session's summary as its author typed it.
     """
     session = row.session
     heading = row.conference.name
@@ -128,6 +129,9 @@ def event_description(row):
         lines.append(f"Room: {room}")
     if session.youtube_url:
         lines.append(f"YouTube: {session.youtube_url}")
+    page = row.conference.speaker_settings.session_page(session)
+    if page:
+        lines.append(f"Details: {page}")
     summary = session.summary_md.strip()
     if summary:
         lines.extend(["", summary])
@@ -187,7 +191,13 @@ def feed_rows(conference):
     """Everything a feed may draw from, ready for one-pass rendering."""
     return (
         PublishedSlot.objects.filter(conference=conference)
-        .select_related("session", "session__kind", "room", "conference")
+        .select_related(
+            "session",
+            "session__kind",
+            "room",
+            "conference",
+            "conference__speaker_settings",
+        )
         .prefetch_related(confirmed_links("session__session_presenters"))
     )
 
