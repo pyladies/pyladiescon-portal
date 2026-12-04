@@ -7,13 +7,17 @@ source (``*_md``) and as sanitized HTML (``*_html``).
 """
 
 from django.core.cache import cache
-from django.db.models import Prefetch
 from django.urls import reverse
 
 from .emails import absolute_url
 from .markdown import render_md
-from .models import Room, SessionPresenter
-from .public import program_is_published, public_presenters, public_program
+from .models import Room
+from .public import (
+    confirmed_links,
+    program_is_published,
+    public_presenters,
+    public_program,
+)
 
 CACHE_SECONDS = 300
 SESSION_TEXT = ("summary", "outline", "prerequisites", "audience")
@@ -62,17 +66,10 @@ def sessions_queryset(conference, preview=None):
     public_ids = set(
         public_presenters(conference, preview).values_list("pk", flat=True)
     )
-    links = Prefetch(
-        "session_presenters",
-        queryset=SessionPresenter.objects.filter(confirmed_at__isnull=False)
-        .select_related("presenter", "role")
-        .order_by("role__sort_order", "presenter__display_name"),
-        to_attr="public_links",
-    )
     sessions = (
         public_program(conference, preview)
         .select_related("kind", "published_slot", "published_slot__room")
-        .prefetch_related(links)
+        .prefetch_related(confirmed_links())
         .order_by("published_slot__start_utc", "title")
     )
     return sessions, public_ids

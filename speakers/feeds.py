@@ -14,7 +14,7 @@ from django.core import signing
 
 from .constants import PremiereLocation, SessionStatus
 from .models import PublishedSlot
-from .public import public_program
+from .public import confirmed_links, public_program
 
 FEED_SALT = "speakers.presenter-feed"
 
@@ -104,6 +104,36 @@ def _stamp(moment):
     return moment.strftime("%Y%m%dT%H%M%SZ")
 
 
+def event_description(row):
+    """What a calendar app shows under an event's title.
+
+    It opens with the edition's name, because a subscriber's calendar
+    mixes these events with everything else in their life and the title
+    is the session's own, left as it is. Then who presents it, where it
+    happens, with the links to get there, and the session's summary as
+    its author typed it.
+    """
+    session = row.session
+    heading = row.conference.name
+    if session.kind.is_content:
+        heading += f": {session.kind.name}"
+    lines = [heading]
+    names = [link.presenter.display_name for link in session.public_links]
+    if names:
+        lines.append("Presented by: " + ", ".join(names))
+    if row.room_id:
+        room = row.room.name
+        if row.room.url:
+            room += f" ({row.room.url})"
+        lines.append(f"Room: {room}")
+    if session.youtube_url:
+        lines.append(f"YouTube: {session.youtube_url}")
+    summary = session.summary_md.strip()
+    if summary:
+        lines.extend(["", summary])
+    return "\n".join(lines)
+
+
 def event_lines(row):
     """One VEVENT from a published slot."""
     session = row.session
@@ -127,6 +157,7 @@ def event_lines(row):
         f"SEQUENCE:{row.ics_sequence}",
         f"SUMMARY:{escape_text(session.title)}",
         f"LOCATION:{escape_text(location)}",
+        f"DESCRIPTION:{escape_text(event_description(row))}",
     ]
     if session.status == SessionStatus.CANCELLED:
         lines.append("STATUS:CANCELLED")
@@ -154,8 +185,10 @@ def render_calendar(name, rows):
 
 def feed_rows(conference):
     """Everything a feed may draw from, ready for one-pass rendering."""
-    return PublishedSlot.objects.filter(conference=conference).select_related(
-        "session", "session__kind", "room", "conference"
+    return (
+        PublishedSlot.objects.filter(conference=conference)
+        .select_related("session", "session__kind", "room", "conference")
+        .prefetch_related(confirmed_links("session__session_presenters"))
     )
 
 

@@ -4,6 +4,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from django.contrib.auth.models import User
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from portal.models import Conference
@@ -183,6 +185,75 @@ class TestPublicFeed:
 
     def test_module_off_is_404(self, client):
         assert client.get(FEED).status_code == 404
+
+
+def unfolded(response):
+    """A feed's text with its folded lines joined back together."""
+    return response.content.decode().replace("\r\n ", "")
+
+
+@pytest.mark.django_db
+class TestDescription:
+    def test_a_session_says_whose_event_it_is_and_what_it_is_about(
+        self, client, enabled, conference
+    ):
+        room = make_room(
+            conference, name="Workshop 1", url="https://discord.example/channels/1/2"
+        )
+        ada = make_presenter(conference, display_name="Ada Lovelace")
+        session = public_session(
+            conference, title="Typed Python", presenter=ada, room=room
+        )
+        add_presenter(
+            session, make_presenter(conference, display_name="Not yet"), role="PANELIST"
+        )
+        session.summary_md = "Learn types, step by step.\r\n\r\nBring a laptop."
+        session.youtube_url = "https://youtube.com/watch?v=x"
+        session.save()
+        text = unfolded(client.get(FEED))
+        assert (
+            f"DESCRIPTION:{conference.name}: Panel\\n"
+            "Presented by: Ada Lovelace\\n"
+            "Room: Workshop 1 (https://discord.example/channels/1/2)\\n"
+            "YouTube: https://youtube.com/watch?v=x\\n"
+            "\\n"
+            "Learn types\\, step by step.\\n\\nBring a laptop.\r\n"
+        ) in text
+        # The edition is named in the description only.
+        assert "SUMMARY:Typed Python\r\n" in text
+        assert "Not yet" not in text
+
+    def test_a_program_item_carries_the_edition_alone(
+        self, client, enabled, conference
+    ):
+        """A break has no presenters, no summary and maybe no room."""
+        pause = make_session(conference, title="Break", kind="BREAK")
+        make_slot(pause, start_utc=T0)
+        make_published_slot(pause)
+        text = unfolded(client.get(FEED))
+        assert f"DESCRIPTION:{conference.name}\r\n" in text
+
+    def test_a_room_without_a_link_is_named(self, client, enabled, conference):
+        public_session(conference, room=make_room(conference, name="Main Stage"))
+        assert "\\nRoom: Main Stage\r\n" in unfolded(client.get(FEED))
+
+    def test_presenters_cost_no_query_per_session(self, client, enabled, conference):
+        public_session(conference, room=make_room(conference))
+        with CaptureQueriesContext(connection) as one:
+            client.get(FEED)
+        for _ in range(3):
+            public_session(conference, room=make_room(conference))
+        with CaptureQueriesContext(connection) as four:
+            client.get(FEED)
+        assert len(four) == len(one)
+
+    def test_the_personal_feed_describes_events_too(self, client, enabled, conference):
+        ada = make_presenter(conference, display_name="Ada Lovelace")
+        public_session(conference, presenter=ada)
+        response = client.get(
+            reverse("speakers:presenter_feed", args=[presenter_feed_token(ada)])
+        )
+        assert "Presented by: Ada Lovelace" in unfolded(response)
 
 
 @pytest.mark.django_db
