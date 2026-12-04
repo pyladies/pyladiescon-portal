@@ -1298,8 +1298,11 @@ installed; this app keeps small factory functions in `tests/speakers/factories.p
   link once there is one, the session's page on the conference website
   once the edition's `SpeakerSettings.session_page_url` gives its
   address (a template with `{slug}`, set in the admin, blank by
-  default; the portal knows the website's address no other way), and
-  the summary as typed. A description
+  default; the allowed origins can be several, preview builds included,
+  and carry no page path, so the address is a setting of its own) and
+  the session is in the public program (`public.is_public_session`:
+  the website has no page for a presenter's unpublished or cancelled
+  session), and the summary as typed. A description
   change alone does not bump SEQUENCE. UIDs are stable per session and
   edition;
   SEQUENCE is `PublishedSlot.ics_sequence`, bumped only by a publish;

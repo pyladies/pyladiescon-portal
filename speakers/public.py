@@ -105,6 +105,17 @@ def public_program(conference, preview=None):
     return sessions
 
 
+def is_public_session(session, settings):
+    """Whether one loaded session is in the public program: what
+    ``public_program`` filters on, without a preview and without a query,
+    for code that already holds the session and its edition's settings."""
+    return (
+        settings.program_visibility == ProgramVisibility.PUBLISHED
+        and session.status != SessionStatus.CANCELLED
+        and (session.is_public or not session.kind.is_content)
+    )
+
+
 def confirmed_links(lookup="session_presenters"):
     """A prefetch of each session's confirmed presenters, in billing order,
     as ``session.public_links``. ``lookup`` is the path to the links from

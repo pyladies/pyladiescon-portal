@@ -17,6 +17,7 @@ from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.postgres.fields import ArrayField
 from django.core.exceptions import ValidationError
+from django.core.validators import URLValidator
 from django.db import models
 from django.db.models import Value
 from django.urls import reverse
@@ -154,11 +155,16 @@ def new_preview_key():
 
 def validate_session_page_url(value):
     """A web address with ``{slug}`` where a session's slug goes."""
-    if not value.startswith(("https://", "http://")) or "{slug}" not in value:
-        raise ValidationError(
-            "A web address with {slug} where the session's slug goes, for "
-            "example https://2026.conference.pyladies.com/session/{slug}/."
-        )
+    problem = ValidationError(
+        "A web address with {slug} where the session's slug goes, for "
+        "example https://2026.conference.pyladies.com/session/{slug}/."
+    )
+    try:
+        URLValidator(schemes=["http", "https"])(value)
+    except ValidationError:
+        raise problem from None
+    if "{slug}" not in value:
+        raise problem
 
 
 class SpeakerSettings(TimestampedModel):

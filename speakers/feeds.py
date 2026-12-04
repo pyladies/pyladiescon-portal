@@ -14,7 +14,7 @@ from django.core import signing
 
 from .constants import PremiereLocation, SessionStatus
 from .models import PublishedSlot
-from .public import confirmed_links, public_program
+from .public import confirmed_links, is_public_session, public_program
 
 FEED_SALT = "speakers.presenter-feed"
 
@@ -113,6 +113,10 @@ def event_description(row):
     happens, with the links to get there, the session's page on the
     conference website when the edition's settings give its address, and
     the session's summary as its author typed it.
+
+    The website only has a page for a session of the public program, so
+    a presenter's own feed links nothing for a session that is not public
+    yet or was cancelled.
     """
     session = row.session
     heading = row.conference.name
@@ -129,8 +133,9 @@ def event_description(row):
         lines.append(f"Room: {room}")
     if session.youtube_url:
         lines.append(f"YouTube: {session.youtube_url}")
-    page = row.conference.speaker_settings.session_page(session)
-    if page:
+    settings = row.conference.speaker_settings
+    page = settings.session_page(session)
+    if page and is_public_session(session, settings):
         lines.append(f"Details: {page}")
     summary = session.summary_md.strip()
     if summary:

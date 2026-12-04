@@ -47,11 +47,13 @@ def organizer(db):
     )
 
 
-def public_session(conference, title="Public panel", presenter=None, room=None):
+def public_session(
+    conference, title="Public panel", presenter=None, room=None, start=T0
+):
     session = make_session(conference, title=title, kind="PANEL")
     add_presenter(session, presenter or make_presenter(conference), confirmed=True)
     session.confirm()
-    make_slot(session, room=room, start_utc=T0)
+    make_slot(session, room=room, start_utc=start)
     make_published_slot(session)
     session.schedule()
     session.publish()
@@ -250,9 +252,45 @@ class TestDescription:
             in unfolded(client.get(FEED))
         )
 
+    def test_a_session_the_website_has_no_page_for_is_not_linked(
+        self, client, enabled, conference
+    ):
+        """A presenter's own feed carries sessions that are not public yet
+        and cancelled ones; the website builds no page for either."""
+        enabled.session_page_url = "https://2026.example.org/session/{slug}/"
+        enabled.save()
+        ada = make_presenter(conference, display_name="Ada Lovelace")
+        hidden = make_session(conference, title="Not public yet", kind="PANEL")
+        add_presenter(hidden, ada, confirmed=True)
+        hidden.confirm()
+        make_slot(hidden, start_utc=T0)
+        make_published_slot(hidden)
+        called_off = public_session(
+            conference,
+            title="Called off",
+            presenter=ada,
+            start=T0 + timedelta(hours=2),
+        )
+        called_off.cancel()
+        shown = public_session(
+            conference, title="Shown", presenter=ada, start=T0 + timedelta(hours=4)
+        )
+        text = unfolded(
+            client.get(
+                reverse("speakers:presenter_feed", args=[presenter_feed_token(ada)])
+            )
+        )
+        assert "Not public yet" in text and "Called off" in text
+        assert text.count("Details:") == 1
+        assert f"Details: https://2026.example.org/session/{shown.slug}/" in text
+
     @pytest.mark.parametrize(
         "value",
-        ["https://2026.example.org/session/", "2026.example.org/session/{slug}/"],
+        [
+            "https://2026.example.org/session/",
+            "2026.example.org/session/{slug}/",
+            "https://exa mple.org/{slug}/",
+        ],
     )
     def test_the_session_page_address_needs_a_scheme_and_the_slug(self, enabled, value):
         enabled.session_page_url = value
