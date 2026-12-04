@@ -323,6 +323,8 @@ class TestDescription:
             "https://2026.example.org/session/",
             "2026.example.org/session/{slug}/",
             "https://exa mple.org/{slug}/",
+            "https://2026.example.org/{slug}/{id}/",
+            "https://2026.example.org/session/{slug}}/",
         ],
     )
     def test_the_session_page_address_needs_a_scheme_and_the_slug(self, enabled, value):
@@ -353,6 +355,28 @@ class TestDescription:
             reverse("speakers:presenter_feed", args=[presenter_feed_token(ada)])
         )
         assert "Presented by: Ada Lovelace" in unfolded(response)
+
+    def test_the_personal_feed_costs_no_query_per_session(
+        self, client, enabled, conference
+    ):
+        enabled.session_page_url = "https://2026.example.org/session/{slug}/"
+        enabled.save()
+        ada = make_presenter(conference, display_name="Ada Lovelace")
+        url = reverse("speakers:presenter_feed", args=[presenter_feed_token(ada)])
+        public_session(conference, presenter=ada, room=make_room(conference))
+        with CaptureQueriesContext(connection) as one:
+            client.get(url)
+        for hour in range(2, 8, 2):
+            session = public_session(
+                conference,
+                presenter=ada,
+                room=make_room(conference),
+                start=T0 + timedelta(hours=hour),
+            )
+            add_presenter(session, make_presenter(conference), confirmed=True)
+        with CaptureQueriesContext(connection) as four:
+            client.get(url)
+        assert len(four) == len(one)
 
 
 @pytest.mark.django_db

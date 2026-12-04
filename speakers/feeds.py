@@ -117,6 +117,9 @@ def event_description(row):
     The website only has a page for a session of the public program, so
     a presenter's own feed links nothing for a session that is not public
     yet or was cancelled, and neither does a previewed feed.
+
+    The row has to come from ``feed_rows``: the presenters are read from
+    ``session.public_links``, which only its prefetch sets.
     """
     session = row.session
     heading = row.conference.name

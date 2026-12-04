@@ -163,7 +163,10 @@ def validate_session_page_url(value):
         URLValidator(schemes=["http", "https"])(value)
     except ValidationError:
         raise problem from None
-    if "{slug}" not in value:
+    rest = value.replace("{slug}", "")
+    # Any other brace is a placeholder nothing fills in, and it would go
+    # into every event's link as typed.
+    if rest == value or "{" in rest or "}" in rest:
         raise problem
 
 
