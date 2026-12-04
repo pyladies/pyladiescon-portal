@@ -375,7 +375,8 @@ class TestDescription:
             )
             add_presenter(session, make_presenter(conference), confirmed=True)
         with CaptureQueriesContext(connection) as four:
-            client.get(url)
+            response = client.get(url)
+        assert unfolded(response).count("BEGIN:VEVENT") == 4
         assert len(four) == len(one)
 
 

@@ -156,8 +156,9 @@ def new_preview_key():
 def validate_session_page_url(value):
     """A web address with ``{slug}`` where a session's slug goes."""
     problem = ValidationError(
-        "A web address with {slug} where the session's slug goes, for "
-        "example https://2026.conference.pyladies.com/session/{slug}/."
+        "A web address with {slug} where the session's slug goes and no "
+        "other { or }, for example "
+        "https://2026.conference.pyladies.com/session/{slug}/."
     )
     try:
         URLValidator(schemes=["http", "https"])(value)
