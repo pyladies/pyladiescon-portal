@@ -58,6 +58,7 @@ nav:
     - Inviting Speakers: user/organizer_invite_speakers.md
     - Building the Schedule: user/organizer_schedule.md
     - Sponsors: user/sponsor.md
+  - Translation Guide: translations/index.md
   - Policies:
     - Terms of Service: policies/terms_of_use.md
     - Acceptable Use Policy: policies/acceptable_use_policy.md
