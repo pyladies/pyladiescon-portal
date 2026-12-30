@@ -208,10 +208,14 @@ class VolunteerProfileForm(ModelForm):
                 "data-placeholder": "Start typing to select languages...",
             },
         )
-        # Teams are conference-scoped: only offer the active edition's open
-        # teams, never a prior year's.
+        # Teams are conference-scoped: a new application is offered the
+        # active edition's open teams, and a profile only ever its own
+        # edition's, so one edition's profile never joins another's team.
+        edition = (
+            self.instance.conference if self.instance.pk else Conference.get_active()
+        )
         self.fields["teams"].queryset = Team.objects.filter(
-            open_to_new_members=True, conference=Conference.get_active()
+            open_to_new_members=True, conference=edition
         )
 
         # Returning volunteers: pre-fill a brand-new application from their most
@@ -251,7 +255,9 @@ class VolunteerProfileForm(ModelForm):
             self.initial.setdefault("discord_username", from_speaking)
 
     def save(self, commit=True):
-        if self.user:
+        # A new application is the applicant's. An existing profile keeps
+        # its owner, whoever saves the form.
+        if self.user and not self.instance.pk:
             self.instance.user = self.user
 
         # A new application belongs to the active conference edition.

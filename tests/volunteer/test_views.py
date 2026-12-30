@@ -6,6 +6,7 @@ from pytest_django.asserts import assertRedirects
 
 from portal.models import Conference
 from volunteer.constants import Region
+from volunteer.forms import VolunteerProfileForm
 from volunteer.models import (
     ApplicationStatus,
     Language,
@@ -2129,3 +2130,121 @@ class TestTeamMarkdownDescription:
         )
         team.refresh_from_db()
         assert len(team.description) == 2000
+
+
+def profile_payload(*teams):
+    """A valid submission of the volunteer profile form."""
+    language, _ = Language.objects.get_or_create(
+        code="en", defaults={"name": "English"}
+    )
+    return {
+        "language": [language.pk],
+        "github_username": "veevee",
+        "discord_username": "veevee",
+        "availability_hours_per_week": 1,
+        "region": Region.ASIA,
+        "teams": [team.pk for team in teams],
+    }
+
+
+@pytest.mark.django_db
+class TestAProfileIsItsOwners:
+    """Only its owner edits or deletes a volunteer profile."""
+
+    @pytest.fixture
+    def team(self, conference):
+        return Team.objects.create(
+            short_name="Program", description="d", conference=conference
+        )
+
+    @pytest.fixture
+    def member(self, django_user_model, conference, team):
+        """An approved volunteer who leads a team."""
+        profile = VolunteerProfile.objects.create(
+            user=django_user_model.objects.create_user(username="mem"),
+            conference=conference,
+            application_status=ApplicationStatus.APPROVED,
+        )
+        profile.teams.add(team)
+        team.team_leads.add(profile)
+        return profile
+
+    @pytest.fixture
+    def stranger(self, django_user_model):
+        return django_user_model.objects.create_user(username="mallory")
+
+    def test_a_stranger_cannot_save_over_someone_elses_profile(
+        self, client, member, team, stranger
+    ):
+        url = reverse("volunteer:volunteer_profile_edit", kwargs={"pk": member.pk})
+        client.force_login(stranger)
+        assert client.post(url, profile_payload(team)).status_code == 404
+        member.refresh_from_db()
+        assert member.user.username == "mem"
+        assert member.github_username is None
+        assert not team.team_leads.filter(user=stranger).exists()
+
+    def test_saving_keeps_the_owner(self, client, member, team):
+        url = reverse("volunteer:volunteer_profile_edit", kwargs={"pk": member.pk})
+        client.force_login(member.user)
+        assert client.post(url, profile_payload(team)).status_code == 302
+        member.refresh_from_db()
+        assert member.user.username == "mem"
+        assert member.github_username == "veevee"
+
+    def test_the_form_never_hands_a_profile_to_whoever_saves_it(
+        self, member, team, stranger
+    ):
+        """The view finds only the owner's profile; the form holds the same
+        line by itself."""
+        form = VolunteerProfileForm(
+            profile_payload(team), instance=member, user=stranger
+        )
+        assert form.is_valid(), form.errors
+        form.save()
+        member.refresh_from_db()
+        assert member.user.username == "mem"
+
+    def test_deleting_requires_login(self, client, member):
+        url = reverse("volunteer:volunteer_profile_delete", kwargs={"pk": member.pk})
+        response = client.post(url)
+        assertRedirects(response, f"{reverse('account_login')}?next={url}")
+        assert VolunteerProfile.objects.filter(pk=member.pk).exists()
+
+    def test_a_stranger_cannot_delete_someone_elses_profile(
+        self, client, member, stranger
+    ):
+        url = reverse("volunteer:volunteer_profile_delete", kwargs={"pk": member.pk})
+        client.force_login(stranger)
+        assert client.post(url).status_code == 404
+        assert VolunteerProfile.objects.filter(pk=member.pk).exists()
+
+    def test_the_owner_deletes_their_profile(self, client, member):
+        url = reverse("volunteer:volunteer_profile_delete", kwargs={"pk": member.pk})
+        client.force_login(member.user)
+        assertRedirects(client.post(url), reverse("volunteer:index"))
+        assert not VolunteerProfile.objects.filter(pk=member.pk).exists()
+
+    def test_deleting_is_post_only(self, client, member):
+        """Signing in again after an expired session comes back with a GET."""
+        url = reverse("volunteer:volunteer_profile_delete", kwargs={"pk": member.pk})
+        client.force_login(member.user)
+        assert client.get(url).status_code == 405
+        assert VolunteerProfile.objects.filter(pk=member.pk).exists()
+
+    def test_a_past_profile_cannot_join_the_active_editions_team(self, member, team):
+        """An approval from another year is not an approval for this one."""
+        past = Conference.objects.create(year=2001, name="Past", slug="past")
+        past_team = Team.objects.create(
+            short_name="Past team", description="d", conference=past
+        )
+        profile = VolunteerProfile.objects.create(
+            user=member.user,
+            conference=past,
+            application_status=ApplicationStatus.APPROVED,
+        )
+        form = VolunteerProfileForm(
+            profile_payload(team), instance=profile, user=member.user
+        )
+        assert list(form.fields["teams"].queryset) == [past_team]
+        assert "teams" in form.errors

@@ -346,12 +346,15 @@ class VolunteerProfileUpdate(UpdateView):
     success_url = reverse_lazy("volunteer:index")
     form_class = VolunteerProfileForm
 
+    def get_queryset(self):
+        """A profile is its owner's to edit, on GET and on POST alike:
+        anyone else's is not found."""
+        return super().get_queryset().filter(user=self.request.user)
+
     def get(self, request, *args, **kwargs):
         try:
             self.object = self.get_object()
         except Http404:
-            return redirect("volunteer:index")
-        if not self.object or self.object.user != request.user:
             return redirect("volunteer:index")
         return super(VolunteerProfileUpdate, self).get(request, *args, **kwargs)
 
@@ -361,9 +364,15 @@ class VolunteerProfileUpdate(UpdateView):
         return kwargs
 
 
-class VolunteerProfileDelete(DeleteView):
+class VolunteerProfileDelete(LoginRequiredMixin, DeleteView):
+    # There is no confirmation page to show on GET.
+    http_method_names = ["post"]
     model = VolunteerProfile
     success_url = reverse_lazy("volunteer:index")
+
+    def get_queryset(self):
+        """Only the owner deletes a profile; anyone else's is not found."""
+        return super().get_queryset().filter(user=self.request.user)
 
 
 class TeamList(VolunteerAdminRequiredMixin, ListView):
