@@ -681,11 +681,17 @@ class CancelVolunteeringView(VolunteerOrAdminRequiredMixin, View):
             # Capture team/role ids before clearing; the task re-fetches them
             # for the notification emails (the rows persist, only membership
             # is removed).
-            team_ids = list(profile.teams.values_list("id", flat=True))
+            # A lead need not be a member of the team they lead.
+            team_ids = list(
+                Team.objects.filter(Q(members=profile) | Q(team_leads=profile))
+                .distinct()
+                .values_list("id", flat=True)
+            )
             role_ids = list(profile.roles.values_list("id", flat=True))
             # Update the volunteer profile
             profile.application_status = ApplicationStatus.CANCELLED
             profile.teams.clear()  # Remove from all teams
+            profile.team_leads.clear()  # Leading a team opens its dashboard
             profile.roles.clear()  # Remove from all roles
             profile.save()
 

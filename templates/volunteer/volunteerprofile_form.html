@@ -158,7 +158,7 @@
                             </div>
                         </div>
                         {% bootstrap_field form.teams %}
-                        {% if not objects.teams %}
+                        {% if not form.fields.teams.queryset.exists %}
                             <div class="alert alert-warning" role="alert">
                                 <h4 class="alert-heading">
                                     You will be waitlisted.

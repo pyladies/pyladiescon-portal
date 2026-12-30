@@ -238,6 +238,7 @@ class TestVolunteer:
         assert response.status_code == 200
 
         assert team.short_name in str(response.content)
+        assert "You will be waitlisted." not in str(response.content)
 
     def test_volunteer_profile_teams_not_available(
         self, client, portal_user, conference
@@ -1048,6 +1049,55 @@ class TestCancelVolunteering:
             "Your volunteer application has been cancelled successfully."
             in messages[0].message
         )
+
+    def test_a_cancelled_lead_no_longer_leads(
+        self, client, portal_user, django_user_model, conference, mailoutbox
+    ):
+        """Leading a team opens its dashboard and its applicants, so it ends
+        with the rest, for a team they lead without being a member too."""
+        lead = VolunteerProfile.objects.create(
+            user=portal_user,
+            conference=conference,
+            application_status=ApplicationStatus.APPROVED,
+        )
+        co_lead = VolunteerProfile.objects.create(
+            user=django_user_model.objects.create_user(
+                username="colead", email="colead@example.com"
+            ),
+            conference=conference,
+            application_status=ApplicationStatus.APPROVED,
+        )
+        applicant = VolunteerProfile.objects.create(
+            user=django_user_model.objects.create_user(username="applicant"),
+            conference=conference,
+        )
+        member_of = Team.objects.create(
+            short_name="Comms", description="d", conference=conference
+        )
+        lead_only = Team.objects.create(
+            short_name="Design", description="d", conference=conference
+        )
+        lead.teams.add(member_of)
+        for team in (member_of, lead_only):
+            team.team_leads.add(lead, co_lead)
+        client.force_login(portal_user)
+        dashboard = reverse("team_dashboard", kwargs={"pk": lead_only.pk})
+        assert client.get(dashboard).status_code == 200
+        mailoutbox.clear()
+
+        client.post(reverse("volunteer:cancel_volunteering", kwargs={"pk": lead.pk}))
+
+        assert not lead.team_leads.exists()
+        assert client.get(dashboard).status_code == 403
+        add = reverse(
+            "team_add_applicant",
+            kwargs={"pk": lead_only.pk, "profile_pk": applicant.pk},
+        )
+        assert client.post(add).status_code == 403
+        assert not applicant.teams.exists()
+        # The other lead hears about each team once; the one who left does not.
+        notices = [m for m in mailoutbox if "Team Member Cancelled" in m.subject]
+        assert [m.to for m in notices] == [["colead@example.com"]] * 2
 
     def test_cancel_volunteering_by_staff(
         self, client, portal_user, django_user_model, conference
