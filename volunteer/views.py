@@ -323,16 +323,13 @@ class VolunteerProfileCreate(CreateView):
                 "Volunteer sign-ups open once the next conference is active.",
             )
             return redirect("volunteer:index")
-        return super().dispatch(request, *args, **kwargs)
-
-    def get(self, request, *args, **kwargs):
         # Only block if they have already applied for the *active* conference;
         # returning volunteers may apply afresh each year.
         if VolunteerProfile.objects.filter(
             user=request.user, conference=Conference.get_active()
         ).exists():
             return redirect("volunteer:index")
-        return super(VolunteerProfileCreate, self).get(request, *args, **kwargs)
+        return super().dispatch(request, *args, **kwargs)
 
     def get_form_kwargs(self):
         kwargs = super(VolunteerProfileCreate, self).get_form_kwargs()
@@ -346,12 +343,21 @@ class VolunteerProfileUpdate(UpdateView):
     success_url = reverse_lazy("volunteer:index")
     form_class = VolunteerProfileForm
 
+    def get_queryset(self):
+        """A profile is its owner's to edit, on GET and on POST alike:
+        anyone else's is not found. Nor is a cancelled one: reapplying is the
+        way back, and it goes through review again."""
+        return (
+            super()
+            .get_queryset()
+            .filter(user=self.request.user)
+            .exclude(application_status=ApplicationStatus.CANCELLED)
+        )
+
     def get(self, request, *args, **kwargs):
         try:
             self.object = self.get_object()
         except Http404:
-            return redirect("volunteer:index")
-        if not self.object or self.object.user != request.user:
             return redirect("volunteer:index")
         return super(VolunteerProfileUpdate, self).get(request, *args, **kwargs)
 
@@ -359,11 +365,6 @@ class VolunteerProfileUpdate(UpdateView):
         kwargs = super(VolunteerProfileUpdate, self).get_form_kwargs()
         kwargs.update({"user": self.request.user})
         return kwargs
-
-
-class VolunteerProfileDelete(DeleteView):
-    model = VolunteerProfile
-    success_url = reverse_lazy("volunteer:index")
 
 
 class TeamList(VolunteerAdminRequiredMixin, ListView):
@@ -680,11 +681,17 @@ class CancelVolunteeringView(VolunteerOrAdminRequiredMixin, View):
             # Capture team/role ids before clearing; the task re-fetches them
             # for the notification emails (the rows persist, only membership
             # is removed).
-            team_ids = list(profile.teams.values_list("id", flat=True))
+            # A lead need not be a member of the team they lead.
+            team_ids = list(
+                Team.objects.filter(Q(members=profile) | Q(team_leads=profile))
+                .distinct()
+                .values_list("id", flat=True)
+            )
             role_ids = list(profile.roles.values_list("id", flat=True))
             # Update the volunteer profile
             profile.application_status = ApplicationStatus.CANCELLED
             profile.teams.clear()  # Remove from all teams
+            profile.team_leads.clear()  # Leading a team opens its dashboard
             profile.roles.clear()  # Remove from all roles
             profile.save()
 

@@ -2,6 +2,7 @@ import re
 
 from django import forms
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 from django.forms import ModelForm
 from django.forms.widgets import SelectMultiple
 from django.utils.safestring import mark_safe
@@ -52,8 +53,8 @@ class VolunteerProfileForm(ModelForm):
             "See <a href='https://conference.pyladies.com/docs/' "
             "target='_blank' rel='noopener'>the committee page</a> "
             "for information on each one."
-            "<br>Only teams that are open to new members are shown."
-            "If the team is not listed, it means that it is now full and no longer accepting new members."
+            "<br>Only teams that are open to new members, and the teams you are "
+            "already on, are shown. If the team is not listed, it means that it is now full and no longer accepting new members."
         ),
         label="Which teams are you interested in joining?",
     )
@@ -208,11 +209,18 @@ class VolunteerProfileForm(ModelForm):
                 "data-placeholder": "Start typing to select languages...",
             },
         )
-        # Teams are conference-scoped: only offer the active edition's open
-        # teams, never a prior year's.
-        self.fields["teams"].queryset = Team.objects.filter(
-            open_to_new_members=True, conference=Conference.get_active()
+        # Teams are conference-scoped: a new application is offered the
+        # active edition's open teams, and a profile only ever its own
+        # edition's, so one edition's profile never joins another's team.
+        edition = (
+            self.instance.conference if self.instance.pk else Conference.get_active()
         )
+        offered = Q(open_to_new_members=True)
+        if self.instance.pk:
+            # Saving replaces the whole list, so a team that has closed since
+            # they joined stays on offer to its own members.
+            offered |= Q(pk__in=self.instance.teams.values("pk"))
+        self.fields["teams"].queryset = Team.objects.filter(offered, conference=edition)
 
         # Returning volunteers: pre-fill a brand-new application from their most
         # recent prior profile so they only review and adjust. The new row still
@@ -251,7 +259,9 @@ class VolunteerProfileForm(ModelForm):
             self.initial.setdefault("discord_username", from_speaking)
 
     def save(self, commit=True):
-        if self.user:
+        # A new application is the applicant's. An existing profile keeps
+        # its owner, whoever saves the form.
+        if self.user and not self.instance.pk:
             self.instance.user = self.user
 
         # A new application belongs to the active conference edition.

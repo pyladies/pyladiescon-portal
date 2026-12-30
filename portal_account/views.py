@@ -3,6 +3,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
 from django.views.generic import DetailView, ListView, TemplateView
@@ -51,10 +52,10 @@ class PortalProfileCreate(CreateView):
     success_url = reverse_lazy("index")
     form_class = PortalProfileForm
 
-    def get(self, request, *args, **kwargs):
+    def dispatch(self, request, *args, **kwargs):
         if PortalProfile.objects.filter(user__id=request.user.id).exists():
             return redirect("portal_account:index")
-        return super(PortalProfileCreate, self).get(request, *args, **kwargs)
+        return super().dispatch(request, *args, **kwargs)
 
     def get_form_kwargs(self):
         kwargs = super(PortalProfileCreate, self).get_form_kwargs()
@@ -76,9 +77,15 @@ class PortalProfileUpdate(UpdateView):
     success_url = reverse_lazy("portal_account:index")
     form_class = PortalProfileForm
 
+    def get_queryset(self):
+        """A profile is its owner's to edit, on GET and on POST alike:
+        anyone else's is not found."""
+        return super().get_queryset().filter(user=self.request.user)
+
     def get(self, request, *args, **kwargs):
-        self.object = self.get_object()
-        if not self.object or self.object.user != request.user:
+        try:
+            self.object = self.get_object()
+        except Http404:
             return redirect("portal_account:index")
         return super(PortalProfileUpdate, self).get(request, *args, **kwargs)
 
