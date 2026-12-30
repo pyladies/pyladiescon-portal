@@ -52,10 +52,10 @@ class PortalProfileCreate(CreateView):
     success_url = reverse_lazy("index")
     form_class = PortalProfileForm
 
-    def get(self, request, *args, **kwargs):
+    def dispatch(self, request, *args, **kwargs):
         if PortalProfile.objects.filter(user__id=request.user.id).exists():
             return redirect("portal_account:index")
-        return super(PortalProfileCreate, self).get(request, *args, **kwargs)
+        return super().dispatch(request, *args, **kwargs)
 
     def get_form_kwargs(self):
         kwargs = super(PortalProfileCreate, self).get_form_kwargs()

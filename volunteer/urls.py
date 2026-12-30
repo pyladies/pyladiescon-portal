@@ -33,11 +33,6 @@ urlpatterns = [
         name="volunteer_profile_edit",
     ),
     path(
-        "delete/<int:pk>",
-        views.VolunteerProfileDelete.as_view(),
-        name="volunteer_profile_delete",
-    ),
-    path(
         "list",
         login_required(views.VolunteerProfileList.as_view()),
         name="volunteers_list",

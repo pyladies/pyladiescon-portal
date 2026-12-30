@@ -3,6 +3,7 @@ from allauth.account.models import EmailAddress
 from django.urls import reverse
 from pytest_django.asserts import assertRedirects
 
+from portal_account.forms import PortalProfileForm
 from portal_account.models import PortalProfile
 
 
@@ -189,6 +190,31 @@ class TestPortalProfile:
         client.force_login(portal_user)
         response = client.get(reverse("portal_account:portal_profile_new"))
         assertRedirects(response, reverse("portal_account:index"))
+
+    def test_portal_profile_cannot_submit_another(self, client, portal_user):
+        profile = PortalProfile.objects.create(user=portal_user)
+        client.force_login(portal_user)
+        response = client.post(
+            reverse("portal_account:portal_profile_new"),
+            {"first_name": "Jane", "last_name": "Doe", "pronouns": "she/her"},
+        )
+        assertRedirects(response, reverse("portal_account:index"))
+        assert PortalProfile.objects.get(user=portal_user) == profile
+
+    def test_the_form_never_hands_a_profile_to_whoever_saves_it(
+        self, portal_user, django_user_model
+    ):
+        owner = django_user_model.objects.create_user(username="other")
+        profile = PortalProfile.objects.create(user=owner)
+        form = PortalProfileForm(
+            {"first_name": "Mallory", "last_name": "M"},
+            instance=profile,
+            user=portal_user,
+        )
+        assert form.is_valid(), form.errors
+        form.save()
+        profile.refresh_from_db()
+        assert profile.user == owner
 
     def test_portal_profile_create_if_doesnt_exist(self, client, portal_user):
         client.force_login(portal_user)

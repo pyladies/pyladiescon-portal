@@ -2149,7 +2149,7 @@ def profile_payload(*teams):
 
 @pytest.mark.django_db
 class TestAProfileIsItsOwners:
-    """Only its owner edits or deletes a volunteer profile."""
+    """Only its owner edits a volunteer profile."""
 
     @pytest.fixture
     def team(self, conference):
@@ -2205,33 +2205,6 @@ class TestAProfileIsItsOwners:
         member.refresh_from_db()
         assert member.user.username == "mem"
 
-    def test_deleting_requires_login(self, client, member):
-        url = reverse("volunteer:volunteer_profile_delete", kwargs={"pk": member.pk})
-        response = client.post(url)
-        assertRedirects(response, f"{reverse('account_login')}?next={url}")
-        assert VolunteerProfile.objects.filter(pk=member.pk).exists()
-
-    def test_a_stranger_cannot_delete_someone_elses_profile(
-        self, client, member, stranger
-    ):
-        url = reverse("volunteer:volunteer_profile_delete", kwargs={"pk": member.pk})
-        client.force_login(stranger)
-        assert client.post(url).status_code == 404
-        assert VolunteerProfile.objects.filter(pk=member.pk).exists()
-
-    def test_the_owner_deletes_their_profile(self, client, member):
-        url = reverse("volunteer:volunteer_profile_delete", kwargs={"pk": member.pk})
-        client.force_login(member.user)
-        assertRedirects(client.post(url), reverse("volunteer:index"))
-        assert not VolunteerProfile.objects.filter(pk=member.pk).exists()
-
-    def test_deleting_is_post_only(self, client, member):
-        """Signing in again after an expired session comes back with a GET."""
-        url = reverse("volunteer:volunteer_profile_delete", kwargs={"pk": member.pk})
-        client.force_login(member.user)
-        assert client.get(url).status_code == 405
-        assert VolunteerProfile.objects.filter(pk=member.pk).exists()
-
     def test_a_past_profile_cannot_join_the_active_editions_team(self, member, team):
         """An approval from another year is not an approval for this one."""
         past = Conference.objects.create(year=2001, name="Past", slug="past")
@@ -2248,3 +2221,46 @@ class TestAProfileIsItsOwners:
         )
         assert list(form.fields["teams"].queryset) == [past_team]
         assert "teams" in form.errors
+
+    def test_saving_keeps_a_team_that_has_closed(self, client, member, team):
+        """Updating a handle does not take a lead off their own team."""
+        Team.objects.filter(pk=team.pk).update(open_to_new_members=False)
+        url = reverse("volunteer:volunteer_profile_edit", kwargs={"pk": member.pk})
+        client.force_login(member.user)
+        form = client.get(url).context["form"]
+        assert list(form.fields["teams"].queryset) == [team]
+        assert client.post(url, profile_payload(team)).status_code == 302
+        assert list(member.teams.all()) == [team]
+
+    def test_a_closed_team_is_not_offered_to_others(self, member, conference):
+        closed = Team.objects.create(
+            short_name="Closed",
+            description="d",
+            conference=conference,
+            open_to_new_members=False,
+        )
+        form = VolunteerProfileForm(
+            profile_payload(closed), instance=member, user=member.user
+        )
+        assert "teams" in form.errors
+
+    def test_a_cancelled_profile_is_not_edited(self, client, member, team):
+        """Reapplying is the way back, and it returns to pending review."""
+        member.teams.clear()
+        member.application_status = ApplicationStatus.CANCELLED
+        member.save()
+        url = reverse("volunteer:volunteer_profile_edit", kwargs={"pk": member.pk})
+        client.force_login(member.user)
+        assertRedirects(client.get(url), reverse("volunteer:index"))
+        assert client.post(url, profile_payload(team)).status_code == 404
+        assert not member.teams.exists()
+
+    def test_applying_twice_goes_back_to_the_first_application(
+        self, client, member, team
+    ):
+        client.force_login(member.user)
+        response = client.post(
+            reverse("volunteer:volunteer_profile_new"), profile_payload(team)
+        )
+        assertRedirects(response, reverse("volunteer:index"))
+        assert VolunteerProfile.objects.get(user=member.user) == member

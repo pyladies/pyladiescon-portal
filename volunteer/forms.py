@@ -2,6 +2,7 @@ import re
 
 from django import forms
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 from django.forms import ModelForm
 from django.forms.widgets import SelectMultiple
 from django.utils.safestring import mark_safe
@@ -52,8 +53,8 @@ class VolunteerProfileForm(ModelForm):
             "See <a href='https://conference.pyladies.com/docs/' "
             "target='_blank' rel='noopener'>the committee page</a> "
             "for information on each one."
-            "<br>Only teams that are open to new members are shown."
-            "If the team is not listed, it means that it is now full and no longer accepting new members."
+            "<br>Only teams that are open to new members, and the teams you are "
+            "already on, are shown. If the team is not listed, it means that it is now full and no longer accepting new members."
         ),
         label="Which teams are you interested in joining?",
     )
@@ -214,9 +215,12 @@ class VolunteerProfileForm(ModelForm):
         edition = (
             self.instance.conference if self.instance.pk else Conference.get_active()
         )
-        self.fields["teams"].queryset = Team.objects.filter(
-            open_to_new_members=True, conference=edition
-        )
+        offered = Q(open_to_new_members=True)
+        if self.instance.pk:
+            # Saving replaces the whole list, so a team that has closed since
+            # they joined stays on offer to its own members.
+            offered |= Q(pk__in=self.instance.teams.values("pk"))
+        self.fields["teams"].queryset = Team.objects.filter(offered, conference=edition)
 
         # Returning volunteers: pre-fill a brand-new application from their most
         # recent prior profile so they only review and adjust. The new row still

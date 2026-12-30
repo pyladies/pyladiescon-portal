@@ -55,6 +55,8 @@ class PortalProfileForm(ModelForm):
         user.first_name = self.cleaned_data["first_name"]
         user.last_name = self.cleaned_data["last_name"]
         user.save()
-        self.instance.user = user
+        # An existing profile keeps its owner, whoever saves the form.
+        if not self.instance.pk:
+            self.instance.user = user
         portal_profile = super().save(commit)
         return portal_profile

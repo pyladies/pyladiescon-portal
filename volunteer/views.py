@@ -323,16 +323,13 @@ class VolunteerProfileCreate(CreateView):
                 "Volunteer sign-ups open once the next conference is active.",
             )
             return redirect("volunteer:index")
-        return super().dispatch(request, *args, **kwargs)
-
-    def get(self, request, *args, **kwargs):
         # Only block if they have already applied for the *active* conference;
         # returning volunteers may apply afresh each year.
         if VolunteerProfile.objects.filter(
             user=request.user, conference=Conference.get_active()
         ).exists():
             return redirect("volunteer:index")
-        return super(VolunteerProfileCreate, self).get(request, *args, **kwargs)
+        return super().dispatch(request, *args, **kwargs)
 
     def get_form_kwargs(self):
         kwargs = super(VolunteerProfileCreate, self).get_form_kwargs()
@@ -348,8 +345,14 @@ class VolunteerProfileUpdate(UpdateView):
 
     def get_queryset(self):
         """A profile is its owner's to edit, on GET and on POST alike:
-        anyone else's is not found."""
-        return super().get_queryset().filter(user=self.request.user)
+        anyone else's is not found. Nor is a cancelled one: reapplying is the
+        way back, and it goes through review again."""
+        return (
+            super()
+            .get_queryset()
+            .filter(user=self.request.user)
+            .exclude(application_status=ApplicationStatus.CANCELLED)
+        )
 
     def get(self, request, *args, **kwargs):
         try:
@@ -362,17 +365,6 @@ class VolunteerProfileUpdate(UpdateView):
         kwargs = super(VolunteerProfileUpdate, self).get_form_kwargs()
         kwargs.update({"user": self.request.user})
         return kwargs
-
-
-class VolunteerProfileDelete(LoginRequiredMixin, DeleteView):
-    # There is no confirmation page to show on GET.
-    http_method_names = ["post"]
-    model = VolunteerProfile
-    success_url = reverse_lazy("volunteer:index")
-
-    def get_queryset(self):
-        """Only the owner deletes a profile; anyone else's is not found."""
-        return super().get_queryset().filter(user=self.request.user)
 
 
 class TeamList(VolunteerAdminRequiredMixin, ListView):
